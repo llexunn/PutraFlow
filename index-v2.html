@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PutraFlow - Student Transit Hub (v2)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        #map { height: 370px; width: 100%; border-radius: 0.75rem; }
+        .metro-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start; }
+        .metro-card { min-width:0; background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 10px; }
+        .metro-card.serves { border-width:2px;border-color:var(--line-color); }
+        .metro-title { font-weight:800;font-size:12px;line-height:1.35;color:var(--line-color); }
+        .metro-subtitle { font-size:10px;color:#64748b;margin-top:3px;margin-bottom:11px; }
+        .metro-track { list-style:none;position:relative;margin:0 0 0 7px;padding:0 0 0 17px; }
+        .metro-track:before { content:'';position:absolute;left:5px;top:7px;bottom:5px;width:4px;border-radius:9px;background:var(--line-color); }
+        .metro-stop { position:relative;min-height:30px;padding:0 0 12px 0;font-size:11px;line-height:1.35;color:#475569;overflow-wrap:anywhere; }
+        .metro-stop:last-child { padding-bottom:0; }
+        .metro-stop:before {content:'';position:absolute;left:-17px;top:2px;width:14px;height:14px;border:3px solid var(--line-color);background:#fff;border-radius:50%;z-index:1;}
+        .metro-stop.pickup:before {background:var(--line-color);box-shadow:0 0 0 3px #e2e8f0;}
+        .metro-stop.destination:before {background:#fbbf24;border-color:#b45309;}
+        .metro-stop.pickup, .metro-stop.destination {font-weight:800;color:#0f172a;}
+        .metro-tag {display:block;font-size:9px;font-weight:700;color:#0f766e;}
+        .metro-return {margin-top:10px;padding-top:9px;border-top:1px dashed #cbd5e1;color:#64748b;font-size:10px;}
+        @media(max-width:360px){.metro-grid{gap:6px}.metro-card{padding:10px 6px}.metro-stop{font-size:10px}}
+
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800 pb-20">
+    <!-- Header & Role Switcher -->
+    <header class="bg-emerald-700 text-white p-4 shadow-md sticky top-0 z-50">
+        <div class="max-w-md mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-bus text-yellow-300 text-2xl"></i>
+                <div>
+                    <h1 class="font-bold text-xl leading-tight">PutraFlow</h1>
+                    <p class="text-xs text-emerald-100">UPM Campus Transit • Route Preview</p>
+                </div>
+            </div>
+            <div class="bg-emerald-800 p-1 rounded-lg text-xs flex gap-1">
+                <span class="bg-white text-emerald-800 font-bold px-2 py-1 rounded">Student</span>
+                <a href="driver-v2.html" class="text-emerald-200 hover:text-white px-2 py-1 transition">Driver</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-md mx-auto p-4 space-y-4">
+        <!-- Main Navigation Tabs -->
+        <nav class="grid grid-cols-4 gap-1 bg-white p-1.5 rounded-xl shadow-sm border border-slate-200 text-center text-xs font-semibold">
+            <button onclick="showTab('tab-take')" id="btn-tab-take" class="tab-btn py-2.5 rounded-lg bg-emerald-600 text-white transition">
+                <i class="fa-solid fa-route text-base block mb-0.5"></i>Take Bus
+            </button>
+            <button onclick="showTab('tab-lost')" id="btn-tab-lost" class="tab-btn py-2.5 rounded-lg text-slate-600 hover:bg-slate-100 transition">
+                <i class="fa-solid fa-box-open text-base block mb-0.5"></i>Lost/Found
+            </button>
+            <button onclick="showTab('tab-book')" id="btn-tab-book" class="tab-btn py-2.5 rounded-lg text-slate-600 hover:bg-slate-100 transition">
+                <i class="fa-solid fa-calendar-check text-base block mb-0.5"></i>Book Bus
+            </button>
+            <button onclick="showTab('tab-report')" id="btn-tab-report" class="tab-btn py-2.5 rounded-lg text-slate-600 hover:bg-slate-100 transition">
+                <i class="fa-solid fa-triangle-exclamation text-base block mb-0.5"></i>Report
+            </button>
+        </nav>
+
+        <!-- Live Bus Occupancy Banner (Auto-calculated, Max 50) -->
+        <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div id="bus-status-indicator" class="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold text-lg">
+                    <i class="fa-solid fa-bus"></i>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-500 font-medium" id="occupancy-source-label">Bus 1 Occupancy (Max 50)</div>
+                    <div class="font-bold text-slate-800 text-sm" id="onboard-count-display">0 / 50 Passengers</div>
+                </div>
+            </div>
+            <span id="badge-occupancy" class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                Seats Available
+            </span>
+        </div>
+
+        <!-- TAB 1: TAKE BUS -->
+        <div id="tab-take" class="tab-content space-y-4">
+            <!-- Pickup & Dropoff Selection Card -->
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <h2 class="font-bold text-slate-800 text-sm flex items-center justify-between">
+                    <span><i class="fa-solid fa-location-dot text-emerald-600 mr-1.5"></i>Plan Your Trip</span>
+                    <button onclick="detectLocation()" class="text-xs text-emerald-600 font-semibold hover:underline flex items-center gap-1">
+                        <i class="fa-solid fa-crosshairs"></i>Nearest Stop
+                    </button>
+                </h2>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-1">Pickup Station (Where are you waiting?)</label>
+                    <select id="pickup-select" class="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm font-medium focus:ring-2 focus:ring-emerald-500">
+                        <option value="" selected disabled>Choose a station</option>
+                        <option value="KPZ">KTP / KPZ</option>
+                        <option value="KTAG">KTAG — Kolej Tan Sri Aishah Ghani</option>
+                        
+                        <option value="PSAS">PSAS — Sultan Abdul Samad Library</option>
+                        <option value="SAINS">FS — Fakulti Sains</option>
+                        <option value="FBMK">FBMK — Fakulti Bahasa Moden &amp; Komunikasi</option>
+                        <option value="FSKTM">FSKTM — Computer Science &amp; IT</option>
+                        <option value="FSTM">FSTM — Food Science &amp; Technology</option>
+                        <option value="SERUMPUN">K12 / K14</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-1">Destination Station (Drop-off point)</label>
+                    <select id="dest-select" class="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm font-medium focus:ring-2 focus:ring-emerald-500">
+                        <option value="" selected disabled>Choose a station</option>
+                        <option value="KPZ">KTP / KPZ</option>
+                        <option value="KTAG">KTAG — Kolej Tan Sri Aishah Ghani</option>
+                        
+                        <option value="PSAS">PSAS — Sultan Abdul Samad Library</option>
+                        <option value="SAINS">FS — Fakulti Sains</option>
+                        <option value="FBMK">FBMK — Fakulti Bahasa Moden &amp; Komunikasi</option>
+                        <option value="FSKTM">FSKTM — Computer Science &amp; IT</option>
+                        <option value="FSTM">FSTM — Food Science &amp; Technology</option>
+                        <option value="SERUMPUN">K12 / K14</option>
+                    </select>
+                </div>
+
+                <!-- Metro-style routes. These show stop sequence, NOT actual bus position. -->
+                <section class="bg-white border-2 border-violet-100 rounded-xl p-3 space-y-3" aria-live="polite">
+                    <h3 class="font-bold text-sm text-slate-800"><i class="fa-solid fa-train-subway mr-1 text-violet-700"></i>Which bus route serves my stop?</h3>
+                    <p class="text-xs text-slate-600">Select your pickup station. Follow either vertical line to see the stop order. Highlighted circles show your pickup and drop-off.</p>
+                    <div id="route-service-results" class="space-y-2 text-xs text-slate-700">Choose your waiting stop to see which route serves it.</div>
+                    <p class="text-[11px] text-slate-500">Route diagram only — no live bus location or arrival prediction. Only the KTP/KPZ loop and K12/K14 loop are shown.</p>
+                </section>
+
+                <!-- Straight-line-based indicative times (not a navigation API / actual timetable) -->
+                <section class="bg-teal-50 p-3 rounded-xl border border-teal-200 space-y-2" aria-live="polite">
+                    <div class="flex justify-between items-center">
+                        <h3 class="text-xs font-bold text-teal-900"><i class="fa-solid fa-clock mr-1"></i>Approximate time between stops</h3>
+                        <span class="text-[10px] bg-teal-100 text-teal-800 rounded-full px-2 py-0.5">Planning estimate</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="bg-white rounded-lg p-2 border border-teal-100"><div class="text-[11px] text-slate-500">Campus shuttle</div><div id="estimate-bus-time" class="text-lg font-extrabold text-teal-800">—</div></div>
+                        <div class="bg-white rounded-lg p-2 border border-teal-100"><div class="text-[11px] text-slate-500">Walking</div><div id="estimate-walk-time" class="text-lg font-extrabold text-teal-800">—</div></div>
+                    </div>
+                    <p id="estimate-details" class="text-[11px] text-slate-600">Select pickup and destination stops.</p>
+                    <details class="text-[11px]"><summary class="cursor-pointer text-teal-800 font-semibold">Show approximate durations for all mapped stops</summary>
+                        <div class="overflow-x-auto max-h-64 mt-2 bg-white rounded border"><table id="travel-matrix" class="text-[10px] whitespace-nowrap border-collapse w-full"></table></div>
+                    </details>
+                    <p class="text-[10px] text-amber-800">Estimates use approximate landmark coordinates, a road-detour allowance and assumed speeds. Not measured driving time, confirmed stop service, or live bus arrival information.</p>
+                </section>
+
+                <p id="student-stop-queue-count" class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2" aria-live="polite">Choose a pickup stop to view student check-ins.</p>
+                <p id="student-queue-feedback" class="text-xs text-amber-800" aria-live="polite"></p>
+
+                <!-- Action Button State 1: Check-in / Wait -->
+                <div id="action-state-wait">
+                    <button onclick="checkInWaiting()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-lg shadow transition text-sm flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-hand"></i> I am Waiting at this Stop
+                    </button>
+                </div>
+
+                <!-- Action Button State 2: Board / Ride Bus -->
+                <div id="action-state-board" class="hidden space-y-2 bg-emerald-50 p-3 rounded-lg border border-emerald-200">
+                    <div class="text-xs text-emerald-800 font-semibold text-center">
+                        <i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i>You are checked in! Bus is arriving.
+                    </div>
+                    <button onclick="boardBus()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg shadow transition text-sm flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-bus-simple"></i> Ride Bus (Click when boarding)
+                    </button>
+                    <button onclick="cancelWaiting()" class="w-full text-xs text-slate-500 hover:text-slate-700 py-1 text-center">
+                        Cancel Waiting
+                    </button>
+                </div>
+
+                <!-- Action Button State 3: Onboard / Exit Bus -->
+                <div id="action-state-riding" class="hidden space-y-2 bg-blue-50 p-3 rounded-lg border border-blue-200">
+                    <div class="text-xs text-blue-800 font-semibold text-center">
+                        <i class="fa-solid fa-user-check text-blue-600 mr-1"></i>You are currently riding Bus 1!
+                    </div>
+                    <button onclick="dropOffBus()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-lg shadow transition text-sm flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-person-walking-arrow-right"></i> Drop Off (Click when exiting bus)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Queue & Second Bus Warning (If >50 waiting) -->
+            <div id="alert-second-bus" class="hidden bg-amber-50 border-l-4 border-amber-500 p-3 rounded-r-xl text-xs text-amber-800">
+                <div class="font-bold flex items-center gap-1.5">
+                    <i class="fa-solid fa-bell text-amber-600"></i> High Demand — Check-In Estimate
+                </div>
+                <p class="mt-0.5">Over 50 active student check-ins at this stop. An operator should review demand; no automatic bus dispatch occurs.</p>
+            </div>
+
+            <!-- Live Campus Map -->
+            <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 space-y-2">
+                <div class="flex justify-between items-center text-xs font-bold text-slate-700">
+                    <span><i class="fa-solid fa-map text-emerald-600 mr-1"></i>UPM Campus Map & Routes</span>
+                    <span id="map-source-tag" class="text-slate-500 font-normal">Street map · Esri · Stops not GPS-tracked</span>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                    <label class="font-semibold text-slate-600" for="map-style">Map background</label>
+                    <select id="map-style" onchange="setBaseMap(this.value)" class="flex-1 border border-slate-300 rounded-lg p-1.5 bg-white"><option value="streets">Street map</option><option value="satellite">Satellite imagery</option></select>
+                    <a href="https://www.google.com/maps/search/?api=1&query=Universiti%20Putra%20Malaysia%20Serdang" target="_blank" rel="noopener noreferrer" class="text-emerald-700 underline">Open external map</a>
+                </div>
+                <div id="map"></div>
+                <div class="flex flex-wrap gap-2">
+                    <button id="load-stops" type="button" onclick="loadOSMBusStops()" class="flex-1 bg-emerald-600 text-white rounded-lg p-2.5 text-xs font-bold">Find other mapped stops</button>
+                    <button type="button" onclick="showAllStops()" class="bg-slate-100 text-slate-700 rounded-lg px-3 py-2 text-xs font-bold border">Show all</button>
+                    <button type="button" onclick="showRequestedStops()" class="bg-violet-100 text-violet-800 rounded-lg px-3 py-2 text-xs font-bold border border-violet-200">UPM points</button>
+                </div>
+                <div id="map-feedback" role="status" aria-live="polite" class="text-xs text-slate-600">Tap a stop marker to set your pickup or destination. Stop points are approximate campus references.</div>
+                
+                
+                <p class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2">Tap any stop marker on the map to use it as your pickup or destination. The points are approximate campus references.</p>
+                <div id="map-stop-list" class="hidden"></div>
+                <select id="official-stop" class="hidden"><option value="KPZ">KTP / KPZ</option><option value="SERUMPUN">K12 / K14</option><option value="FBMK">FBMK</option><option value="FSKTM">FSKTM</option><option value="SAINS">FS — Fakulti Sains</option><option value="PSAS">PSAS</option><option value="FSTM">FSTM</option><option value="KTAG">KTAG</option></select>
+                <div id="pin-instructions" class="hidden"></div>
+            </div>
+        </div>
+
+        <!-- TAB 2: LOST & FOUND -->
+        <div id="tab-lost" class="tab-content hidden space-y-4">
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <h2 class="font-bold text-slate-800 text-sm">Bus Lost &amp; Found</h2>
+                <p class="text-xs text-slate-500">Report a lost or found item. Photos and plate numbers help others recognise the right bus.</p>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <button type="button" id="lost-found-button" onclick="toggleLostForm(true)" class="bg-emerald-50 text-emerald-700 font-semibold p-2.5 rounded-lg border border-emerald-200">
+                        <i class="fa-solid fa-plus-circle block text-lg mb-1"></i>I Found an Item
+                    </button>
+                    <button type="button" id="lost-lost-button" onclick="toggleLostForm(false)" class="bg-slate-50 text-slate-700 font-semibold p-2.5 rounded-lg border border-slate-200">
+                        <i class="fa-solid fa-magnifying-glass block text-lg mb-1"></i>I Lost an Item
+                    </button>
+                </div>
+
+                <form id="form-lost-item" onsubmit="saveLostItem(event)" class="hidden space-y-3 pt-3 border-t border-slate-100">
+                    <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2 rounded-lg">Prototype notice: reports stay on this browser and are not yet shared with other students.</p>
+                    <h3 id="lost-form-heading" class="font-bold text-emerald-700 text-sm">Report a lost item</h3>
+                    <div>
+                        <label for="lost-photo" class="block text-xs font-semibold text-slate-600 mb-1">Item photo (optional)</label>
+                        <input type="file" id="lost-photo" accept="image/jpeg,image/png,image/webp" onchange="previewLostPhoto()"
+                            class="w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-3 file:py-2 file:font-semibold file:text-emerald-700">
+                        <p class="text-[11px] text-slate-500 mt-1">Upload a photo if you have one. JPG, PNG or WebP, up to 6 MB.</p>
+                        <img id="lost-photo-preview" class="hidden mt-2 max-h-44 w-full object-contain rounded-lg border border-slate-200 bg-slate-50" alt="Selected item photo preview">
+                    </div>
+                    <div>
+                        <label for="lost-title" class="block text-xs font-semibold text-slate-600 mb-1">Item name <span class="text-red-600">*</span></label>
+                        <input type="text" id="lost-title" placeholder="e.g. Black water bottle, blue backpack" required maxlength="90"
+                            class="w-full p-2.5 border border-slate-300 rounded-lg text-sm">
+                    </div>
+                    <div>
+                        <label for="lost-plate" class="block text-xs font-semibold text-slate-600 mb-1">Bus plate number (if known)</label>
+                        <input type="text" id="lost-plate" placeholder="e.g. BXX 1234" maxlength="20" autocomplete="off"
+                            class="w-full p-2.5 border border-slate-300 rounded-lg text-sm uppercase">
+                        <p class="text-[11px] text-slate-500 mt-1">You can leave this blank if you don't remember the bus plate.</p>
+                    </div>
+                    <div>
+                        <label for="lost-contact" id="lost-contact-label" class="block text-xs font-semibold text-slate-600 mb-1">Your contact number <span class="text-red-600">*</span></label>
+                        <input type="tel" id="lost-contact" placeholder="e.g. 012-345 6789" required maxlength="20" autocomplete="tel" inputmode="tel"
+                            class="w-full p-2.5 border border-slate-300 rounded-lg text-sm">
+                        <p id="lost-contact-help" class="text-[11px] text-slate-500 mt-1">The person who lost the item provides their number; a finder provides the finder's number.</p>
+                    </div>
+                    <label class="flex gap-2 items-start text-xs text-slate-600">
+                        <input id="lost-contact-consent" type="checkbox" required class="mt-0.5 rounded border-slate-300 accent-emerald-600">
+                        <span>I agree to display this contact number in this Lost &amp; Found listing so someone can reach me.</span>
+                    </label>
+                    <div class="flex gap-2">
+                        <button id="lost-submit" type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-lg text-sm">Post Lost Item</button>
+                        <button type="button" onclick="closeLostForm()" class="bg-slate-100 text-slate-700 px-4 rounded-lg text-sm font-semibold">Cancel</button>
+                    </div>
+                    <p id="lost-form-status" class="text-xs" role="status" aria-live="polite"></p>
+                </form>
+            </div>
+            <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <h3 class="font-bold text-sm">Recent Lost &amp; Found Posts</h3>
+                    <span class="text-[11px] text-slate-500">Saved on this device (prototype)</span>
+                </div>
+                <div id="lost-feed" class="space-y-2" aria-live="polite"></div>
+            </div>
+        </div>
+
+        <!-- TAB 3: BOOK BUS -->
+        <div id="tab-book" class="tab-content hidden space-y-4">
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <h2 class="font-bold text-slate-800 text-sm">Event Transport Booking</h2>
+                <p class="text-xs text-slate-500">For UPM Student Clubs & Event Committees needing charter shuttles.</p>
+                <p class="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-2">A request is not a confirmed bus reservation. A driver or authorized dispatcher must accept it.</p>
+                <form id="booking-form" onsubmit="handleBookBus(event)" class="space-y-2.5">
+                    <label class="block text-xs font-semibold">Club / event name<input id="book-event" type="text" maxlength="90" placeholder="e.g. UPM Futsal Club" required class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></label>
+                    <div class="grid grid-cols-2 gap-2">
+                      <label class="block text-xs font-semibold">Date<input id="book-date" type="date" required class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></label>
+                      <label class="block text-xs font-semibold">Departure time<input id="book-time" type="time" required class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></label>
+                    </div>
+                    <label class="block text-xs font-semibold">Passengers<input id="book-count" type="number" min="1" max="250" placeholder="e.g. 35" required class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></label>
+                    <div class="grid grid-cols-2 gap-2">
+                      <label class="block text-xs font-semibold">Pick-up stop<select id="book-pickup" required class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></select></label>
+                      <label class="block text-xs font-semibold">Drop-off stop<select id="book-dest" required class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></select></label>
+                    </div>
+                    <label class="block text-xs font-semibold">Additional details (optional)<textarea id="book-notes" maxlength="240" rows="2" placeholder="e.g. One-way trip; exact venue" class="w-full mt-1 p-2.5 border border-slate-300 rounded-lg text-sm"></textarea></label>
+                    <button id="book-submit" type="submit" class="w-full bg-emerald-600 text-white font-bold py-3 rounded-lg text-sm">Send Booking Request</button>
+                    <div id="booking-feedback" class="text-xs text-slate-600" role="status" aria-live="polite"></div>
+                </form>
+                <div class="pt-3 border-t border-slate-100"><div class="flex justify-between items-center"><h3 class="text-xs font-bold">Recent booking requests</h3><button type="button" onclick="loadStudentBookings()" class="text-emerald-700 text-xs underline">Refresh</button></div><div id="my-bookings" class="mt-2 space-y-2 text-xs"></div></div>
+            </div>
+        </div>
+
+        <!-- TAB 4: REPORT HAZARD -->
+        <div id="tab-report" class="tab-content hidden space-y-4">
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                <h2 class="font-bold text-slate-800 text-sm">Waze-Style Road Hazard Report</h2>
+                <p class="text-xs text-slate-500">Only report a road obstacle you actually observed. Driver screens refresh about every 5 seconds.</p>
+                <label class="block text-xs font-semibold text-slate-600">Road obstacle location (nearest UPM stop)
+                  <select id="hazard-location" class="block w-full mt-1 bg-slate-50 p-2 border rounded-lg" required>
+                    <option value="">Choose location</option>
+                    <option value="KPZ">KTP / KPZ</option><option value="SERUMPUN">K12 / K14</option>
+                    <option value="FBMK">FBMK</option><option value="FSKTM">FSKTM</option>
+                    <option value="SAINS">FS — Fakulti Sains</option><option value="PSAS">PSAS</option>
+                    <option value="FSTM">FSTM</option><option value="KTAG">KTAG</option>
+                  </select>
+                </label>
+                <label class="block text-xs font-semibold text-slate-600">Extra details (optional)
+                  <input id="hazard-details" type="text" maxlength="180" placeholder="e.g. blocked road beside gate" class="block w-full mt-1 bg-slate-50 p-2 border rounded-lg">
+                </label>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <button onclick="reportHazard('Fallen Tree')" class="bg-amber-50 border border-amber-200 text-amber-800 p-3 rounded-lg font-bold flex flex-col items-center">
+                        <i class="fa-solid fa-tree text-xl mb-1 text-amber-600"></i>Fallen Tree
+                    </button>
+                    <button onclick="reportHazard('Road Closure')" class="bg-red-50 border border-red-200 text-red-800 p-3 rounded-lg font-bold flex flex-col items-center">
+                        <i class="fa-solid fa-road-barrier text-xl mb-1 text-red-600"></i>Road Closure
+                    </button>
+                </div>
+            </div>
+            <p id="hazard-feedback" class="text-xs text-slate-600" aria-live="polite"></p>
+            <div id="hazard-list" class="space-y-2"><p class="text-xs text-slate-500">No active student reports.</p></div>
+        </div>
+    </main>
+
+    <script>
+        // Avoid carrying stale wait/ride state from the older browser-only demo.
+        if (localStorage.getItem('stopless_ui_version') !== 'v5') {
+            localStorage.removeItem('user_state');
+            localStorage.removeItem('stopless_waiting_stop');
+            localStorage.setItem('stopless_ui_version', 'v5');
+        }
+        // State variables
+        let busPassengers = parseInt(localStorage.getItem('bus_passengers') || '0');
+        let waitingCount = 0; // shared per-stop active check-ins, never from browser localStorage
+        let sharedQueueReady = false;
+        let lastQueueSnapshot = {};
+        const sessionKey = 'stopless_anon_session_v5';
+        let sessionId = localStorage.getItem(sessionKey);
+        if (!sessionId) { sessionId = 'anon_' + ((typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? crypto.randomUUID().replaceAll('-', '') : Date.now().toString(36) + Math.random().toString(36).slice(2)); localStorage.setItem(sessionKey, sessionId); }
+        let userState = localStorage.getItem('user_state') || 'idle'; // idle, waiting, riding
+        const restoredWaitingStop = localStorage.getItem('stopless_waiting_stop');
+        let occupancyServerReady = false; // true only when /api/occupancy responds
+
+        // CAMPUS MAP — OSM public stops + manually positioned UPM stop names.
+        // Source: UPM Student Affairs campus-route booklet for names (2024);
+        // OSM/Overpass for mapped public bus stops. Not a live bus GPS feed.
+        const map = L.map('map', {minZoom: 1}).setView([3.0008, 101.7110], 15);
+        // Render a real raster street map by default. The previous OpenFreeMap
+        // vector layer could produce a blank background when WebGL/styles failed.
+        // Use a different Esri raster service for fallback; no MapLibre dependency.
+        const streetTiles = L.tileLayer(
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+            {maxZoom:19, attribution:'Tiles &copy; Esri and GIS contributors'}
+        );
+        const satelliteTiles = L.tileLayer(
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            {maxZoom:19, attribution:'Imagery &copy; Esri, Vantor, Earthstar Geographics, GIS User Community'}
+        );
+        let currentBasemap = streetTiles.addTo(map);
+        let baseMapFallbackUsed=false;
+        let baseMapFailures=0;
+        let mapReceivedTiles=false;
+        const mapStatus=document.getElementById('map-source-tag');
+        function setBaseMap(kind, auto=false) {
+            const next = kind === 'satellite' ? satelliteTiles : streetTiles;
+            if(currentBasemap!==next) {map.removeLayer(currentBasemap);currentBasemap=next;next.addTo(map);}
+            if(mapStatus) mapStatus.textContent=(kind==='satellite'?'Satellite imagery · Esri':'Street map · Esri')+' · stop pins approximate';
+            document.getElementById('map-style').value=kind;
+            baseMapFailures=0; mapReceivedTiles=false;
+            if(!auto)baseMapFallbackUsed=true;
+        }
+        [streetTiles,satelliteTiles].forEach(layer=>{
+            layer.on('tileload',()=>{if(currentBasemap===layer)mapReceivedTiles=true;});
+            layer.on('tileerror',()=>{
+                if(currentBasemap!==layer)return;
+                baseMapFailures++;
+                if(baseMapFailures>=3 && !baseMapFallbackUsed){
+                    baseMapFallbackUsed=true;
+                    setBaseMap('satellite',true);
+                    document.getElementById('map-feedback').textContent='Street tiles failed; switched to satellite imagery. Check your internet connection if imagery is still blank.';
+                } else if(baseMapFailures>=3 && baseMapFallbackUsed){
+                    document.getElementById('map-feedback').textContent='Map provider is not responding. Route lines and stop markers remain available; try Street / Satellite, or open an external map.';
+                }
+            });
+        });
+        window.setBaseMap = setBaseMap;
+        const osmLayer = L.layerGroup().addTo(map);
+        const requestedLayer = L.layerGroup().addTo(map);
+        const customLayer = L.layerGroup().addTo(map);
+        const mappedStops = [];
+        const officialNames = {
+            KPZ: "KTP / KPZ",
+            PSAS: 'Hentian PSAS (Library)', FSTM: 'Hentian FSTM', FSKTM: 'Hentian FSKTM',
+            SAINS: 'FS — Fakulti Sains', DEWAN: 'Hentian Dewan Besar', FBMK: 'Hentian FBMK',
+            IBS: 'Hentian IBS', KTAG: 'Hentian KTAG', SERUMPUN: 'K12 / K14',
+            KMB: 'Hentian KMB', SGS: 'Hentian SGS', AGRIBIO: 'Hentian Agribio'
+        };
+
+        // Currently selected campus locations plus FBMK (required by the two loops). Coordinates identify nearby LANDMARKS, NOT
+        // necessarily the physical boarding curb. Confirm and correct pins on site.
+        // UPM route diagrams (2024) support most stop names, but current service
+        // and separate KPZ/KTAG boarding positions have not been verified.
+        const requestedStopCatalog = [
+            {id:'KPZ', name:"KTP / KPZ", lat:2.990494, lon:101.707336, evidence:'College-area photo position (Wikimedia Commons)'},
+            {id:'KTAG', name:'KTAG — Kolej Tan Sri Aishah Ghani', lat:2.990519, lon:101.711144, evidence:'College-area photo position (Wikimedia Commons)'},
+                        {id:'PSAS', name:'PSAS — Sultan Abdul Samad Library', lat:3.002380, lon:101.705820, evidence:'Library building centroid (OpenStreetMap)'},
+            {id:'SAINS', name:'FS — Fakulti Sains', lat:3.001150, lon:101.705290, evidence:'Faculty of Science RedCube landmark (OpenStreetMap)'},
+            {id:'FBMK', name:'FBMK — Fakulti Bahasa Moden & Komunikasi', lat:2.999983, lon:101.714711, evidence:'Publicly geotagged FBMK bus-stop photo (location needs on-site verification)'},
+            {id:'FSKTM', name:'FSKTM — Computer Science & IT', lat:2.999650, lon:101.710360, evidence:'Faculty location (OpenStreetMap)'},
+            {id:'FSTM', name:'FSTM — Food Science & Technology', lat:3.004761, lon:101.707328, evidence:'Faculty dean office location (UPM official site)'},
+            {id:'SERUMPUN', name:'K12 / K14', lat:2.992370, lon:101.716130, evidence:'Umai Cafe / Serumpun Foodcourt vicinity (OpenStreetMap)'}
+        ];
+        // Student-provided service loops, in exact order. K10 is intentionally excluded until confirmed.
+        const routeCatalog = {
+            kpz: {label:'KTP / KPZ destination — KTP/KPZ loop', short:'KTP/KPZ loop', color:'#0d9488', stops:['KPZ','SERUMPUN','FBMK','FSKTM','SAINS','PSAS','FSTM','KPZ']},
+            serumpun: {label:'K12 / K14 destination — K12/K14 loop', short:'K12/K14 loop', color:'#7c3aed', stops:['SERUMPUN','FBMK','FSKTM','SAINS','PSAS','FSTM','KTAG','SERUMPUN']}
+        };
+        const stopTitles={KPZ:'KTP/KPZ',SERUMPUN:'K12/K14',FBMK:'FBMK',FSKTM:'FSKTM',SAINS:'FS',PSAS:'PSAS',FSTM:'FSTM',KTAG:'KTAG'};
+        const routeLayers = {};
+        let liveRouteReports={};
+        let routeShown='all';
+        function routeSegments(route,from,to) {
+            const ids=route.stops.slice(0,-1);
+            const start=ids.indexOf(from), end=ids.indexOf(to);
+            if(start<0 || end<0 || from===to)return null;
+            const path=[from];
+            for(let n=1;n<ids.length;n++) {
+                path.push(ids[(start+n)%ids.length]);
+                if(path[path.length-1]===to)return path;
+            }
+            return null;
+        }
+        function initRouteLines() {
+            Object.entries(routeCatalog).forEach(([key,route])=>{
+                const pts=route.stops.map(id=>selectedCampusPoint(id)).filter(Boolean);
+                if(routeLayers[key])map.removeLayer(routeLayers[key]);
+                routeLayers[key]=L.polyline(pts.map(s=>[s.lat,s.lon]),{color:route.color,weight:5,opacity:0.76,dashArray:'7 7'})
+                    .bindTooltip(route.short+' — schematic, not a road path').addTo(map);
+            });
+        }
+        function showRouteOnMap(routeId='all') {
+            routeShown=routeId;
+            Object.entries(routeLayers).forEach(([key,layer])=>{
+                if(key===routeId || routeId==='all')layer.addTo(map);else map.removeLayer(layer);
+            });
+            const layers=Object.entries(routeLayers).filter(([k])=>routeId==='all'||k===routeId).map(([,v])=>v);
+            if(layers.length)map.fitBounds(L.featureGroup(layers).getBounds(),{padding:[35,35],maxZoom:16});
+        }
+        function updateRouteService() {
+            const pickup = document.getElementById('pickup-select').value;
+            const dest = document.getElementById('dest-select').value;
+            const container = document.getElementById('route-service-results');
+            container.replaceChildren();
+            const grid = document.createElement('div'); grid.className = 'metro-grid';
+            for (const [id, route] of Object.entries(routeCatalog)) {
+                const ids = route.stops.slice(0,-1);
+                const serves = Boolean(pickup && ids.includes(pickup));
+                const coversDestination = Boolean(dest && ids.includes(dest));
+                const card = document.createElement('div');
+                card.className = 'metro-card' + (serves ? ' serves' : '');
+                card.style.setProperty('--line-color', route.color);
+                const title = document.createElement('div'); title.className='metro-title';
+                title.textContent=id==='kpz'?'KPZ / KTP Loop':'Serumpun Loop';
+                const subtitle = document.createElement('div');subtitle.className='metro-subtitle';
+                subtitle.textContent=pickup ? (serves ? '✓ Serves your pickup stop' : 'Does not serve pickup') : 'Select pickup to highlight';
+                const track = document.createElement('ol'); track.className='metro-track';
+                ids.forEach(stop => {
+                    const li=document.createElement('li');li.className='metro-stop';
+                    if (pickup===stop) li.classList.add('pickup');
+                    else if (dest===stop) li.classList.add('destination');
+                    li.append(document.createTextNode(stopTitles[stop]||stop));
+                    if (pickup===stop || dest===stop) {
+                        const tag = document.createElement('span');tag.className='metro-tag';
+                        tag.textContent = pickup===stop ? '● Your pickup' : '● Your destination';
+                        li.append(tag);
+                    }
+                    track.append(li);
+                });
+                const back = document.createElement('div');back.className='metro-return';
+                back.textContent='↺ Returns to '+(stopTitles[ids[0]]||ids[0]);
+                card.append(title,subtitle,track,back);
+                if (pickup && serves && dest) {
+                    const path=routeSegments(route,pickup,dest);
+                    const msg=document.createElement('div');
+                    msg.className='mt-2 text-[10px] font-semibold '+(path?'text-emerald-800':'text-amber-800');
+                    msg.textContent=path?'Pickup → destination: '+path.map(s=>stopTitles[s]||s).join(' → '):'Destination not on this loop';
+                    card.append(msg);
+                }
+                grid.append(card);
+            }
+            container.append(grid);
+        }
+        window.showRouteOnMap=showRouteOnMap;
+        const requestedIcon = (label) => L.divIcon({
+            html: `<div style="background:#6d28d9;color:white;border:2px solid white;border-radius:10px;min-width:35px;height:25px;padding:0 4px;display:grid;place-items:center;box-shadow:0 2px 7px #33415580;font:bold 10px system-ui,sans-serif;white-space:nowrap;">${label}</div>`,
+            className: '', iconSize:[42,26], iconAnchor:[21,13]
+        });
+
+        const pinStorageKey = 'stopless_local_upm_stop_pins_v1';
+        let localPins = {};
+        let pinMode = null;
+        try { localPins = JSON.parse(localStorage.getItem(pinStorageKey) || '{}'); } catch { localPins = {}; }
+
+        const osmIcon = L.divIcon({
+            html: '<div style="background:#2563eb;color:white;border:2px solid white;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;box-shadow:0 2px 7px #33415580;font-size:13px">&#128652;</div>',
+            className: '', iconSize: [26, 26], iconAnchor: [13, 13]
+        });
+        const customIcon = L.divIcon({
+            html: '<div style="background:#f59e0b;color:#111827;border:2px solid white;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;box-shadow:0 2px 7px #33415580;font-size:13px">&#128205;</div>',
+            className: '', iconSize: [26, 26], iconAnchor: [13, 13]
+        });
+        const feedback = (s) => { document.getElementById('map-feedback').textContent = s; };
+
+        function chooseStop(name, latitude, longitude, field, id) {
+            const select = document.getElementById(field === 'pickup' ? 'pickup-select' : 'dest-select');
+            const code = id || 'MAP_' + String(name).toLowerCase().replace(/[^a-z0-9]+/g,'_');
+            let opt = Array.from(select.options).find(o => o.value === code);
+            if (!opt) { opt = new Option(name, code); select.add(opt); }
+            opt.dataset.lat = latitude;
+            opt.dataset.lng = longitude;
+            select.value = code;
+            feedback(name + ' selected as ' + (field === 'pickup' ? 'pickup' : 'destination') + ' stop.');
+            updateTravelEstimate();updateRouteService();
+        }
+
+        function addBusStopMarker(name, lat, lon, source, layer, icon, id=null) {
+            const marker = L.marker([lat, lon], { icon }).addTo(layer);
+            const popup = document.createElement('div');
+            const heading = document.createElement('strong');
+            heading.textContent = name;
+            const info = document.createElement('p');
+            info.style.margin = '4px 0';
+            info.textContent = source;
+            const pickup = document.createElement('button');
+            pickup.textContent = 'Use as pickup';
+            pickup.style.cssText = 'background:#059669;color:white;padding:5px 8px;border-radius:5px;margin:3px;cursor:pointer';
+            pickup.addEventListener('click', () => chooseStop(name,lat,lon,'pickup',id));
+            const dest = document.createElement('button');
+            dest.textContent = 'Use as destination';
+            dest.style.cssText = 'background:#475569;color:white;padding:5px 8px;border-radius:5px;margin:3px;cursor:pointer';
+            dest.addEventListener('click', () => chooseStop(name,lat,lon,'dest',id));
+            popup.append(heading, info, pickup, dest);
+            if (id) {
+                const correction = document.createElement('button');
+                correction.textContent = 'Correct boarding point';
+                correction.style.cssText = 'background:#f59e0b;color:#111827;padding:5px 8px;border-radius:5px;margin:3px;cursor:pointer';
+                correction.addEventListener('click', () => {
+                    document.getElementById('official-stop').value = id;
+                    enablePinMode();
+                    map.closePopup();
+                });
+                popup.appendChild(correction);
+            }
+            marker.bindPopup(popup);
+            const category = layer===requestedLayer ? 'requested' : layer===customLayer ? 'custom' : 'osm';
+            mappedStops.push({name,lat,lon,marker,source,id,category});
+            return marker;
+        }
+
+        // A coordinate publicly mapped as a bus stop (OSM node 10856488008).
+        // Included as a fallback if Overpass is unavailable.
+        addBusStopMarker('Central Parking UPM', 3.00130, 101.70974,
+            'OpenStreetMap bus stop (UPM Shuttle / MRT feeder); confirm services locally', osmLayer, osmIcon);
+
+        function renderRequestedStops() {
+            requestedLayer.clearLayers();
+            for (let i=mappedStops.length-1;i>=0;i--) {
+                if (mappedStops[i].category === 'requested') mappedStops.splice(i,1);
+            }
+            requestedStopCatalog.forEach(stop => {
+                if (localPins[stop.id]) return;  // Local corrected point replaces approximate landmark
+                addBusStopMarker(stop.name, stop.lat, stop.lon,
+                    'Approximate nearby landmark — NOT a verified boarding point. ' + stop.evidence,
+                    requestedLayer, requestedIcon(stop.id), stop.id);
+            });
+        }
+        function showRequestedStops() {
+            const points = requestedStopCatalog.map(s => localPins[s.id]
+                ? [Number(localPins[s.id].lat), Number(localPins[s.id].lon)] : [s.lat,s.lon]);
+            map.fitBounds(L.latLngBounds(points), {padding:[24,24], maxZoom:15});
+            setTimeout(() => map.invalidateSize(),80);
+        }
+        function exportCorrectedPins() {
+            const data = JSON.stringify(Object.fromEntries(Object.entries(localPins).filter(([id]) => id !== 'K10')), null, 2);
+            const blob = new Blob([data],{type:'application/json'});
+            const url = URL.createObjectURL(blob);
+            const link=document.createElement('a');
+            link.href=url; link.download='stopless-corrected-upm-stops.json'; link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),500);
+            feedback('Corrected coordinates exported. They are not shared with other users until added to the app source or database.');
+        }
+
+        function renderSavedPins() {
+            customLayer.clearLayers();
+            // Keep map list in sync without accumulating duplicate points.
+            for (let i = mappedStops.length - 1; i >= 0; i--) {
+                if (mappedStops[i].category === 'custom') mappedStops.splice(i,1);
+            }
+            Object.entries(localPins).forEach(([id, point]) => {
+                if (id === 'K10') return; // Keep old browser data untouched, but do not display unconfigured K10.
+                if (!Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lon))) return;
+                addBusStopMarker(officialNames[id] || id, Number(point.lat), Number(point.lon),
+                  'Manually pinned in this browser — verify actual stop position', customLayer, customIcon, id);
+            });
+            renderStopList();
+        }
+
+        function renderStopList() {
+            const list = document.getElementById('map-stop-list');
+            list.replaceChildren();
+            const sorted = [...mappedStops].sort((a,b) => {
+                const rank = {requested:0,custom:0,osm:1};
+                return (rank[a.category]??2)-(rank[b.category]??2) || a.name.localeCompare(b.name);
+            });
+            sorted.forEach((s) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'w-full bg-slate-50 hover:bg-slate-100 border rounded-lg p-2 text-left text-slate-700';
+                button.textContent = (s.category === 'custom' ? '🟠 ' : s.category === 'requested' ? '🟣 ' : '🔵 ') + s.name + (s.category === 'requested' ? ' (approx.)' : '');
+                button.addEventListener('click', () => { map.setView([s.lat,s.lon],17); s.marker.openPopup(); });
+                list.appendChild(button);
+            });
+        }
+
+        function showAllStops() {
+            if (!mappedStops.length) return;
+            map.fitBounds(L.latLngBounds(mappedStops.map(s => [s.lat,s.lon])), {padding:[35,35], maxZoom:16});
+            setTimeout(() => map.invalidateSize(), 80);
+        }
+
+        function enablePinMode() {
+            pinMode = document.getElementById('official-stop').value;
+            document.getElementById('pin-instructions').textContent =
+                'Now tap the exact boarding point for ' + officialNames[pinMode] + ' on the map. Move or zoom first if needed.';
+            feedback('Pin mode enabled: tap the UPM stop location to save a local demo marker.');
+        }
+        map.on('click', (event) => {
+            if (!pinMode) return;
+            const id = pinMode;
+            localPins[id] = {lat:Number(event.latlng.lat.toFixed(6)), lon:Number(event.latlng.lng.toFixed(6))};
+            localStorage.setItem(pinStorageKey, JSON.stringify(localPins));
+            pinMode = null;
+            renderRequestedStops();
+            renderSavedPins();
+            renderTravelMatrix();updateTravelEstimate();initRouteLines();showRouteOnMap(routeShown);
+            feedback(officialNames[id] + ' placed at ' + localPins[id].lat + ', ' + localPins[id].lon +
+                '. This is saved in this browser only, not shared with students. Verify location on site.');
+            document.getElementById('pin-instructions').textContent = 'Saved locally. Check this pin at the actual campus stop.';
+        });
+        function clearCustomPins() {
+            if (!confirm('Clear the manually pinned stops saved in this browser?')) return;
+            localPins = {};
+            localStorage.removeItem(pinStorageKey);
+            renderRequestedStops();
+            renderSavedPins();
+            renderTravelMatrix();updateTravelEstimate();initRouteLines();showRouteOnMap(routeShown);
+            feedback('Local demo pins cleared.');
+        }
+
+        async function loadOSMBusStops() {
+            const button = document.getElementById('load-stops');
+            button.disabled = true;
+            button.textContent = 'Loading bus stops…';
+            feedback('Looking up OpenStreetMap bus stops near UPM. This requires internet.');
+            // Latitude/longitude bounding box around Serdang UPM (south, west, north, east).
+            const q = '[out:json][timeout:20];(node["highway"="bus_stop"](2.970,101.697,3.017,101.731);node["public_transport"="platform"](2.970,101.697,3.017,101.731););out body;';
+            const endpoints = [
+                'https://overpass.kumi.systems/api/interpreter',
+                'https://overpass-api.de/api/interpreter'
+            ];
+            let result = null;
+            let lastError = '';
+            for (const endpoint of endpoints) {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 14000);
+                try {
+                    const response = await fetch(endpoint + '?data=' + encodeURIComponent(q), {signal:controller.signal});
+                    if (!response.ok) throw new Error('Server returned '+response.status);
+                    result = await response.json();
+                    if (!Array.isArray(result.elements)) throw new Error('Unexpected format');
+                    break;
+                } catch (e) { lastError = String(e.message || e); }
+                finally { clearTimeout(timer); }
+            }
+            if (result) {
+                osmLayer.clearLayers();
+                for (let i=mappedStops.length-1;i>=0;i--) {
+                    if (mappedStops[i].category === 'osm') mappedStops.splice(i,1);
+                }
+                const dedup = new Set();
+                result.elements.forEach((e) => {
+                    if (typeof e.lat !== 'number' || typeof e.lon !== 'number') return;
+                    const key = `${e.lat.toFixed(6)},${e.lon.toFixed(6)}`;
+                    if (dedup.has(key)) return;
+                    dedup.add(key);
+                    const name = e.tags && (e.tags.name || e.tags['name:en']) || 'Unnamed mapped bus stop';
+                    addBusStopMarker(name, e.lat, e.lon, 'Mapped public transport stop (OpenStreetMap — route not verified)', osmLayer, osmIcon);
+                });
+                if (!mappedStops.some(s=>s.name === 'Central Parking UPM')) {
+                    addBusStopMarker('Central Parking UPM',3.0013,101.70974,
+                        'OpenStreetMap bus stop (UPM Shuttle / MRT feeder)',osmLayer,osmIcon);
+                }
+                renderStopList();
+                showRequestedStops();
+                feedback(`Loaded ${result.elements.length} OpenStreetMap entries near UPM. Some may be feeder or non-UPM stops. Check marker names and actual boarding locations.`);
+            } else {
+                feedback('OpenStreetMap bus-stop lookup is currently unavailable ('+lastError+'). The recorded Central Parking UPM stop and manually placed pins remain visible.');
+            }
+            button.disabled = false;
+            button.textContent = 'Refresh mapped bus stops';
+        }
+        renderRequestedStops();
+        renderSavedPins();
+        // Show campus stop markers as soon as the map loads; do not require an API lookup.
+        setTimeout(() => { map.invalidateSize(); showRequestedStops(); }, 150);
+
+        // Campus travel planning baseline. UPM's nine markers are approximate landmarks;
+        // do not imply shuttle route links between arbitrary stops or claim accurate ETAs.
+        const travelRad = x=>x*Math.PI/180;
+        function kmStraight(a,b) {
+            const dlat=travelRad(b.lat-a.lat), dlon=travelRad(b.lon-a.lon);
+            const x=Math.sin(dlat/2)**2+Math.cos(travelRad(a.lat))*Math.cos(travelRad(b.lat))*Math.sin(dlon/2)**2;
+            return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+        }
+        function travelEstimate(a,b) {
+            if (a.id===b.id) return {bus:0,walk:0,km:0,route:null};
+            const km=kmStraight(a,b);
+            const walk=Math.max(2,Math.ceil(km*1.25/4.5*60));
+            const options=[];
+            Object.entries(routeCatalog).forEach(([id,route])=>{
+                const path=routeSegments(route,a.id,b.id);
+                if(!path)return;
+                let drive=0;
+                for(let k=0;k<path.length-1;k++) {
+                    const x=selectedCampusPoint(path[k]),y=selectedCampusPoint(path[k+1]);
+                    if(!x || !y)continue;
+                    drive+=Math.max(2,Math.ceil(kmStraight(x,y)*1.4/14*60+1));
+                }
+                options.push({route:id,bus:drive,path});
+            });
+            options.sort((a,b)=>a.bus-b.bus);
+            return {bus:options.length?options[0].bus:null,walk,km,route:options[0]?.route??null,path:options[0]?.path??null};
+        }
+        function selectedCampusPoint(id) {
+            const p=requestedStopCatalog.find(x=>x.id===id);
+            if (!p) return null;
+            const c=localPins[id];
+            return {id, name:p.name, lat:c?Number(c.lat):p.lat, lon:c?Number(c.lon):p.lon};
+        }
+        function updateTravelEstimate() {
+            const aId=document.getElementById('pickup-select').value;
+            const bId=document.getElementById('dest-select').value;
+            const a=selectedCampusPoint(aId), b=selectedCampusPoint(bId);
+            const bEl=document.getElementById('estimate-bus-time');
+            const wEl=document.getElementById('estimate-walk-time');
+            const detail=document.getElementById('estimate-details');
+            if (!a||!b||a.id===b.id) {
+                bEl.textContent='—';wEl.textContent='—';
+                detail.textContent=aId===bId?'Choose two different stops.':'Select two campus stops to see an indicative time.';
+                return;
+            }
+            const t=travelEstimate(a,b);
+            bEl.textContent=t.bus===null?'Route unknown':`~${t.bus} min`;
+            wEl.textContent=`~${t.walk} min`;
+            detail.textContent=t.route?`${routeCatalog[t.route].short}: ${t.path.map(id=>stopTitles[id]||id).join(' → ')}. Indicative moving time, NOT a bus arrival prediction.`:`No direct route in the two supplied loops (${a.id} → ${b.id}). Walking is a rough straight-line-based estimate.`;
+        }
+        function renderTravelMatrix() {
+            const table=document.getElementById('travel-matrix');
+            table.replaceChildren();
+            const head=document.createElement('tr');
+            const first=document.createElement('th'); first.textContent='From / To';
+            head.appendChild(first);
+            const stops=requestedStopCatalog.map(s=>selectedCampusPoint(s.id));
+            stops.forEach(s=>{const th=document.createElement('th'); th.textContent=s.id; head.appendChild(th);});
+            table.appendChild(head);
+            stops.forEach(a=>{
+                const tr=document.createElement('tr');
+                const th=document.createElement('th'); th.textContent=a.id; tr.appendChild(th);
+                stops.forEach(b=>{const td=document.createElement('td');td.textContent=a.id===b.id?'—':(travelEstimate(a,b).bus===null?'—':travelEstimate(a,b).bus+'m');tr.appendChild(td);});
+                table.appendChild(tr);
+            });
+            table.querySelectorAll('th,td').forEach(x=>{x.style.cssText='padding:5px 7px;border:1px solid #e2e8f0;text-align:center;'});
+            table.querySelectorAll('th').forEach(x=>x.style.background='#ccfbf1');
+        }
+        ['pickup-select','dest-select'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{updateTravelEstimate();updateRouteService();refreshStudentQueue();}));
+        updateTravelEstimate();renderTravelMatrix();updateRouteService();
+
+        initRouteLines();
+        updateRouteService();
+        // Route graphic is static stop order. Bus location reports are not shown.
+
+        // Sync and render state
+        function updateUI() {
+            // Cap passengers at 50 max
+            if (busPassengers > 50) busPassengers = 50;
+            if (busPassengers < 0) busPassengers = 0;
+
+            document.getElementById('onboard-count-display').innerText = `${busPassengers} / 50 Passengers`;
+
+            const badge = document.getElementById('badge-occupancy');
+            const indicator = document.getElementById('bus-status-indicator');
+            const label = document.getElementById('occupancy-source-label');
+
+            if (occupancyServerReady) {
+                label.textContent = 'Bus 1 Occupancy (Max 50) · live from server';
+            } else {
+                label.textContent = 'Bus 1 Occupancy Demo (Max 50) · server offline';
+            }
+
+            if (busPassengers >= 50) {
+                badge.innerText = "BUS FULL (50/50)";
+                badge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-red-100 text-red-700";
+                indicator.className = "w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-lg";
+            } else if (busPassengers >= 35) {
+                badge.innerText = "Standing Room Only";
+                badge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700";
+                indicator.className = "w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-lg";
+            } else {
+                badge.innerText = "Seats Available";
+                badge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700";
+                indicator.className = "w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold text-lg";
+            }
+
+            // Waiting Alert threshold check (> 50)
+            const alertBox = document.getElementById('alert-second-bus');
+            if (waitingCount > 50) {
+                alertBox.classList.remove('hidden');
+            } else {
+                alertBox.classList.add('hidden');
+            }
+
+            // Control Action States
+            document.getElementById('action-state-wait').classList.add('hidden');
+            document.getElementById('action-state-board').classList.add('hidden');
+            document.getElementById('action-state-riding').classList.add('hidden');
+
+            if (userState === 'waiting') {
+                document.getElementById('action-state-board').classList.remove('hidden');
+            } else if (userState === 'riding') {
+                document.getElementById('action-state-riding').classList.remove('hidden');
+            } else {
+                document.getElementById('action-state-wait').classList.remove('hidden');
+            }
+
+            // Sync localStorage
+            localStorage.setItem('bus_passengers', busPassengers);
+            // Waiting counts are authoritative only from shared server API.
+            localStorage.setItem('user_state', userState);
+            document.getElementById('pickup-select').disabled = userState === 'waiting' || userState === 'riding';
+            const stopId=document.getElementById('pickup-select').value;
+            const queueP=document.getElementById('student-stop-queue-count');
+            queueP.textContent = !sharedQueueReady ? 'Queue unavailable — run py server.py to synchronize.'
+                : !stopId ? 'Choose a pickup stop to view student check-ins.'
+                : `${waitingCount} students checked in at ${stopTitles[stopId]||stopId} (estimate, not physical queue order).`;
+        }
+
+        async function postQueue(path, payload) {
+            const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+            const data=await response.json();
+            if(!response.ok)throw Error(data.error||'Check-in failed');
+            return data;
+        }
+        async function refreshStudentQueue() {
+            try {
+                const r=await fetch('/api/queue',{cache:'no-store'});
+                if(!r.ok)throw Error('Queue API offline');
+                const snapshot=await r.json();
+                sharedQueueReady=true;
+                lastQueueSnapshot=snapshot.counts||{};
+            } catch {
+                sharedQueueReady=false;
+                lastQueueSnapshot={};
+            }
+            const stop=document.getElementById('pickup-select').value;
+            waitingCount=Number(lastQueueSnapshot[stop]||0);
+            updateUI();
+        }
+        async function checkInWaiting() {
+            const stop=document.getElementById('pickup-select').value;
+            const dest=document.getElementById('dest-select').value;
+            const feedback=document.getElementById('student-queue-feedback');
+            if(!stop || !dest || stop===dest){feedback.textContent='Choose different pickup and destination stops first.';return;}
+            feedback.textContent='Submitting check-in…';
+            try {
+                await postQueue('/api/queue/checkin',{sessionId,stopId:stop});
+                userState='waiting';
+                localStorage.setItem('stopless_waiting_stop',stop);
+                feedback.textContent='Checked in at '+(stopTitles[stop]||stop)+' — the driver queue count will update.';
+                await refreshStudentQueue();
+            } catch(e) {feedback.textContent='Check-in NOT saved: '+e.message+'. Start py server.py and retry.';}
+        }
+        async function cancelWaiting() {
+            const feedback=document.getElementById('student-queue-feedback');
+            try {
+                await postQueue('/api/queue/checkout',{sessionId});
+                userState='idle'; localStorage.removeItem('stopless_waiting_stop');
+                feedback.textContent='Your waiting check-in was removed.';
+                await refreshStudentQueue();
+            } catch(e) {feedback.textContent='Could not remove check-in: '+e.message;}
+        }
+        async function boardBus() {
+            if(busPassengers>=50){alert('Bus is full.');return;}
+            const feedback=document.getElementById('student-queue-feedback');
+            feedback.textContent='Submitting boarding…';
+            try {
+                await postQueue('/api/queue/checkout',{sessionId});
+                const shared=await changeSharedOccupancy(1,sessionId);
+                if(!shared.ok){
+                    if(shared.offline){
+                        // Server unreachable: keep the old local-demo behavior so the
+                        // flow still completes, and mark the count as demo-only.
+                        occupancyServerReady=false;
+                        userState='riding';localStorage.removeItem('stopless_waiting_stop');
+                        busPassengers=Math.min(50,busPassengers+1);updateUI();
+                        feedback.textContent='Boarded (offline demo mode): the shared occupancy server is unreachable, so the count was updated on this browser only. Start py server.py to sync.';
+                    } else {
+                        feedback.textContent='Boarding NOT counted: '+(shared.error||'rejected')+' Your queue check-in was removed.';
+                    }
+                    await refreshStudentQueue();
+                    return;
+                }
+                userState='riding';localStorage.removeItem('stopless_waiting_stop');
+                busPassengers=Math.min(50,Math.max(0,Number(shared.data.buses&&shared.data.buses.bus1?shared.data.buses.bus1.passengers:busPassengers+1)));
+                updateUI();
+                feedback.textContent='Boarded: your waiting check-in was removed and the shared occupancy count now includes you on every device.';
+                await refreshStudentQueue();
+            } catch(e){feedback.textContent='Could not complete boarding: '+e.message;}
+        }
+        async function dropOffBus() {
+            const feedback=document.getElementById('student-queue-feedback');
+            feedback.textContent='Submitting exit…';
+            const shared=await changeSharedOccupancy(-1,sessionId);
+            if(!shared.ok){
+                if(shared.offline){
+                    // Server unreachable: apply the exit locally so the student is
+                    // never stuck in the riding state.
+                    occupancyServerReady=false;
+                    userState='idle';
+                    if(busPassengers>0)busPassengers-=1;
+                    updateUI();
+                    feedback.textContent='Trip completed (offline demo mode): exit applied on this browser only — the shared server was unreachable.';
+                    return;
+                }
+                feedback.textContent='Exit NOT counted: '+(shared.error||'rejected')+' Try again shortly.';
+                return;
+            }
+            userState='idle';
+            busPassengers=Math.min(50,Math.max(0,Number(shared.data.buses&&shared.data.buses.bus1?shared.data.buses.bus1.passengers:busPassengers-1)));
+            updateUI();
+            feedback.textContent='Trip completed — your exit was applied to the shared occupancy count.';
+        }
+
+        function showTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.className = "tab-btn py-2.5 rounded-lg text-slate-600 hover:bg-slate-100 transition";
+            });
+            document.getElementById(tabId).classList.remove('hidden');
+            document.getElementById('btn-' + tabId).className = "tab-btn py-2.5 rounded-lg bg-emerald-600 text-white transition";
+        }
+
+        function detectLocation() {
+            if (!navigator.geolocation) {
+                feedback('This device does not support location services. Select a stop manually.');
+                return;
+            }
+            navigator.geolocation.getCurrentPosition((pos) => {
+                const {latitude, longitude} = pos.coords;
+                L.circleMarker([latitude, longitude], {radius:7,color:'#059669',fillColor:'#34d399',fillOpacity:.85})
+                  .addTo(map).bindPopup('Your approximate location').openPopup();
+                map.setView([latitude,longitude],16);
+                if (!mappedStops.length) { feedback('No mapped stops available yet.'); return; }
+                const rad = x => x * Math.PI/180;
+                const distance = s => {const dlat=rad(s.lat-latitude),dlon=rad(s.lon-longitude);
+                    const a=Math.sin(dlat/2)**2+Math.cos(rad(latitude))*Math.cos(rad(s.lat))*Math.sin(dlon/2)**2;
+                    return 6371000*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));};
+                const near = mappedStops.reduce((a,b)=>distance(a)<distance(b)?a:b);
+                near.marker.openPopup();
+                feedback('Nearest MAPPED stop: '+near.name+' (~'+Math.round(distance(near))+' m straight-line). Walking distance may be longer; confirm the service and boarding point.');
+            }, (err) => {
+                feedback('Unable to access location ('+err.message+'). Use HTTPS or localhost, allow location access, or select a stop manually.');
+            }, {enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+        }
+
+        const hazardNames={KPZ:'KTP / KPZ', SERUMPUN:'K12 / K14', FBMK:'FBMK', FSKTM:'FSKTM', SAINS:'FS — Fakulti Sains', PSAS:'PSAS', FSTM:'FSTM', KTAG:'KTAG'};
+        async function reportHazard(type) {
+            const location=document.getElementById('hazard-location').value;
+            const details=document.getElementById('hazard-details').value.trim();
+            const msg=document.getElementById('hazard-feedback');
+            if(!location){msg.textContent='Select where the road obstacle was seen.';return;}
+            if(!confirm('Report a '+type+' near '+(hazardNames[location]||location)+'? Only submit events you actually observed.'))return;
+            msg.textContent='Sending road report…';
+            try {
+                const r=await fetch('/api/hazards',{method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({type,location,details,sessionId})});
+                const data=await r.json();if(!r.ok)throw Error(data.error||'Report failed');
+                msg.textContent=data.duplicate?'Already reported this recently.':'Report saved. Driver screens will receive it shortly.';
+                document.getElementById('hazard-details').value='';
+                await refreshStudentHazards();
+            } catch(e){msg.textContent='Road report NOT shared: '+e.message+' (start py server.py).';}
+        }
+        async function refreshStudentHazards() {
+            const list=document.getElementById('hazard-list');
+            let reports=[];
+            try {
+                const r=await fetch('/api/hazards',{cache:'no-store'});if(!r.ok)throw Error();
+                reports=await r.json();
+            } catch {list.textContent='Shared road alerts unavailable. Start py server.py.';return;}
+            list.replaceChildren();
+            if(!reports.length){list.textContent='No active student-reported road obstacles.';return;}
+            reports.forEach(h=>{
+                const entry=document.createElement('div');entry.className='bg-amber-50 p-3 rounded-lg border border-amber-200 text-xs space-y-1';
+                const heading=document.createElement('div');heading.className='font-bold text-amber-900';
+                heading.textContent=h.type+' near '+(hazardNames[h.location]||h.location);
+                const info=document.createElement('div');info.className='text-slate-600';
+                info.textContent=(h.details?h.details+' · ':'')+'Reported '+new Date(h.createdAt).toLocaleTimeString();
+                entry.append(heading,info);list.append(entry);
+            });
+        }
+
+        // LOST & FOUND MVP: the browser stores local demo reports only.
+        // When multi-device sharing is needed, move reports and images to a
+        // database + private image storage with appropriate access controls.
+        const lostStorageKey = 'stopless_lostfound_demo_v1';
+        let lostReportMode = 'lost';
+        let lostReports = [];
+        try {
+            const saved = JSON.parse(localStorage.getItem(lostStorageKey) || '[]');
+            lostReports = Array.isArray(saved) ? saved.slice(0, 20) : [];
+        } catch (err) { lostReports = []; }
+
+        function toggleLostForm(isFound) {
+            lostReportMode = isFound ? 'found' : 'lost';
+            const form = document.getElementById('form-lost-item');
+            form.reset();
+            document.getElementById('lost-photo-preview').classList.add('hidden');
+            document.getElementById('lost-photo-preview').removeAttribute('src');
+            document.getElementById('lost-form-status').textContent = '';
+            document.getElementById('lost-form-heading').textContent = isFound ? 'Report a found item' : 'Report a lost item';
+            document.getElementById('lost-submit').textContent = isFound ? 'Post Found Item' : 'Post Lost Item';
+            document.getElementById('lost-contact-label').textContent = isFound ? "Finder's contact number *" : "Your contact number (item owner) *";
+            document.getElementById('lost-contact-help').textContent = isFound
+                ? "Enter your number so the owner can contact you."
+                : "Enter your number so someone who finds the item can contact you. The finder is not known yet.";
+            const foundBtn = document.getElementById('lost-found-button');
+            const lostBtn = document.getElementById('lost-lost-button');
+            foundBtn.classList.toggle('ring-2', isFound);
+            foundBtn.classList.toggle('ring-emerald-500', isFound);
+            lostBtn.classList.toggle('ring-2', !isFound);
+            lostBtn.classList.toggle('ring-emerald-500', !isFound);
+            form.classList.remove('hidden');
+        }
+
+        function closeLostForm() {
+            document.getElementById('form-lost-item').classList.add('hidden');
+            document.getElementById('form-lost-item').reset();
+        }
+
+        function previewLostPhoto() {
+            const file = document.getElementById('lost-photo').files[0];
+            const preview = document.getElementById('lost-photo-preview');
+            const status = document.getElementById('lost-form-status');
+            preview.classList.add('hidden');
+            preview.removeAttribute('src');
+            if (!file) return;
+            if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024) {
+                document.getElementById('lost-photo').value = '';
+                status.textContent = 'Please select a JPG, PNG or WebP image smaller than 6 MB.';
+                status.className = 'text-xs text-red-700';
+                return;
+            }
+            status.textContent = '';
+            const reader = new FileReader();
+            reader.onload = () => { preview.src = reader.result; preview.classList.remove('hidden'); };
+            reader.readAsDataURL(file);
+        }
+
+        function resizeLostImage(file) {
+            return new Promise((resolve, reject) => {
+                if (!file) { resolve(null); return; }
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        const scale = Math.min(1, 720 / Math.max(img.width, img.height));
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.max(1, Math.round(img.width * scale));
+                        canvas.height = Math.max(1, Math.round(img.height * scale));
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.68));
+                    } catch(e) { reject(e); }
+                    finally { URL.revokeObjectURL(url); }
+                };
+                img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Unable to read this image.')); };
+                img.src = url;
+            });
+        }
+
+        async function saveLostItem(e) {
+            e.preventDefault();
+            const status = document.getElementById('lost-form-status');
+            const submit = document.getElementById('lost-submit');
+            const title = document.getElementById('lost-title').value.trim();
+            const plate = document.getElementById('lost-plate').value.trim().toUpperCase();
+            const contact = document.getElementById('lost-contact').value.trim();
+            const image = document.getElementById('lost-photo').files[0];
+            if (!title || !contact || !document.getElementById('lost-contact-consent').checked) {
+                status.textContent = 'Please provide an item name, your contact number, and consent.';
+                status.className = 'text-xs text-red-700'; return;
+            }
+            if (!/^\+?[0-9 ()-]{7,20}$/.test(contact)) {
+                status.textContent = 'Please enter a valid contact number.';
+                status.className = 'text-xs text-red-700'; return;
+            }
+            submit.disabled = true;
+            submit.textContent = 'Saving…';
+            try {
+                const photo = await resizeLostImage(image);
+                const record = {
+                    id: 'lf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+                    type: lostReportMode, title, plate, contact, photo,
+                    createdAt: new Date().toISOString()
+                };
+                const updated = [record, ...lostReports].slice(0, 20);
+                localStorage.setItem(lostStorageKey, JSON.stringify(updated));
+                lostReports = updated;
+                renderLostFeed();
+                document.getElementById('form-lost-item').reset();
+                document.getElementById('lost-photo-preview').classList.add('hidden');
+                status.className = 'text-xs text-emerald-700';
+                status.textContent = 'Saved to this browser. Other students cannot see it until a shared database is connected.';
+            } catch (err) {
+                status.className = 'text-xs text-red-700';
+                status.textContent = 'Could not save this report. Try a smaller photo or clear old local reports.';
+            } finally {
+                submit.disabled = false;
+                submit.textContent = lostReportMode === 'found' ? 'Post Found Item' : 'Post Lost Item';
+            }
+        }
+
+        function renderLostFeed() {
+            const feed = document.getElementById('lost-feed');
+            feed.replaceChildren();
+            if (!lostReports.length) {
+                const blank = document.createElement('p');
+                blank.className = 'bg-white rounded-xl p-4 border border-slate-200 text-xs text-slate-500';
+                blank.textContent = 'No local Lost & Found reports yet. Try posting a sample report.';
+                feed.append(blank);
+                return;
+            }
+            lostReports.forEach(item => {
+                const card = document.createElement('article');
+                card.className = 'bg-white border border-slate-200 shadow-sm rounded-xl p-3 space-y-2';
+                const header = document.createElement('div');
+                header.className = 'flex justify-between gap-2 items-center';
+                const tag = document.createElement('span');
+                tag.className = item.type === 'found'
+                    ? 'text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-700 px-2.5 py-1'
+                    : 'text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 px-2.5 py-1';
+                tag.textContent = item.type === 'found' ? 'FOUND ITEM' : 'LOST ITEM';
+                const date = document.createElement('time');
+                date.className = 'text-[11px] text-slate-500';
+                date.textContent = new Date(item.createdAt).toLocaleString('en-MY', {dateStyle:'medium',timeStyle:'short'});
+                header.append(tag, date);
+                card.append(header);
+                if (typeof item.photo === 'string' && /^data:image\/jpeg;base64,/.test(item.photo)) {
+                    const img = document.createElement('img');
+                    img.src = item.photo;
+                    img.alt = 'Photo of ' + item.title;
+                    img.className = 'rounded-lg w-full max-h-52 object-contain bg-slate-50 border border-slate-100';
+                    card.append(img);
+                }
+                const title = document.createElement('h4');
+                title.className = 'font-bold text-sm text-slate-800';
+                title.textContent = item.title;
+                card.append(title);
+                const plate = document.createElement('p');
+                plate.className = 'text-xs text-slate-600';
+                plate.textContent = 'Bus plate: ' + (item.plate || 'Not known');
+                card.append(plate);
+                const actions = document.createElement('div');
+                actions.className = 'flex flex-wrap gap-2';
+                const reveal = document.createElement('button');
+                reveal.type = 'button';
+                reveal.className = 'text-xs bg-emerald-50 text-emerald-700 rounded-lg px-3 py-2 font-semibold';
+                reveal.textContent = item.type === 'found' ? "Show finder's contact" : "Show owner's contact";
+                reveal.addEventListener('click', () => {
+                    reveal.textContent = item.contact;
+                    reveal.disabled = true;
+                });
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'text-xs bg-slate-100 text-slate-600 rounded-lg px-3 py-2';
+                remove.textContent = 'Delete local report';
+                remove.addEventListener('click', () => {
+                    if (!confirm('Delete this report from this browser?')) return;
+                    const next = lostReports.filter(x => x.id !== item.id);
+                    try {localStorage.setItem(lostStorageKey, JSON.stringify(next));}
+                    catch {alert('Unable to update local storage.'); return;}
+                    lostReports = next;
+                    renderLostFeed();
+                });
+                actions.append(reveal, remove);
+                card.append(actions);
+                feed.append(card);
+            });
+        }
+        renderLostFeed();
+
+        // Shared booking backend is provided by server.py. If started with the
+        // basic static file server instead, this explicitly falls back to a
+        // same-browser prototype; separate phones will NOT sync.
+        const bookingLocalKey='stopless_bookings_demo_v2';
+        let bookingApiAvailable=false;
+        async function bookingApi(path, options={}) {
+            const response=await fetch(path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+            let result;
+            try {result=await response.json();}
+            catch {throw new Error('Booking server unavailable');}
+            if (!response.ok) { const err=new Error(result.error||'Booking request failed');err.serverResponse=true;throw err; }
+            return result;
+        }
+        function demoBookings() { try {return JSON.parse(localStorage.getItem(bookingLocalKey)||'[]');} catch {return [];} }
+        function saveDemoBookings(items) {localStorage.setItem(bookingLocalKey,JSON.stringify(items));}
+        function fillBookingStops() {
+            for(const key of ['book-pickup','book-dest']) {
+                const select=document.getElementById(key); select.replaceChildren();
+                requestedStopCatalog.forEach(s=>select.add(new Option(s.name,s.id)));
+            }
+            document.getElementById('book-dest').value='FSTM';
+        }
+        fillBookingStops();
+        async function handleBookBus(e) {
+            e.preventDefault();
+            const button=document.getElementById('book-submit');
+            const msg=document.getElementById('booking-feedback');
+            const b={event:document.getElementById('book-event').value.trim(),date:document.getElementById('book-date').value,time:document.getElementById('book-time').value,
+              passengers:Number(document.getElementById('book-count').value),pickup:document.getElementById('book-pickup').value,
+              destination:document.getElementById('book-dest').value,notes:document.getElementById('book-notes').value.trim()};
+            if(b.pickup===b.destination){msg.textContent='Choose different pickup and destination stops.';return;}
+            button.disabled=true;msg.textContent='Submitting…';
+            try {
+                const row=await bookingApi('/api/bookings',{method:'POST',body:JSON.stringify(b)});
+                bookingApiAvailable=true;
+                msg.textContent='Booking request #'+row.id+' received by shared StopLess server. Driver inbox will show it.';
+                e.target.reset();fillBookingStops();
+            } catch(err) {
+                // Only fallback when API is unavailable; avoid duplicate writes on API validation errors.
+                if(err.serverResponse) {
+                    msg.textContent=err.message;
+                } else {
+                    const rows=demoBookings();
+                    rows.unshift({...b,id:'D'+Date.now(),status:'Pending',createdAt:new Date().toISOString()});
+                    saveDemoBookings(rows.slice(0,100));
+                    msg.textContent='Saved in this browser ONLY (demo). To sync across phones, run py server.py instead of py -m http.server.';
+                }
+            } finally {button.disabled=false;loadStudentBookings();}
+        }
+        async function loadStudentBookings() {
+            const area=document.getElementById('my-bookings');
+            let rows=[];
+            try {rows=await bookingApi('/api/bookings');bookingApiAvailable=true;}
+            catch {rows=demoBookings();bookingApiAvailable=false;}
+            area.replaceChildren();
+            if(!rows.length){area.textContent='No requests yet.';return;}
+            rows.slice(0,12).forEach(b=>{
+                const div=document.createElement('div'); div.className='p-2 bg-slate-50 rounded-lg border';
+                const top=document.createElement('div');top.className='font-semibold';top.textContent=b.event+' · '+b.status;
+                const text=document.createElement('div');text.className='text-slate-500';
+                text.textContent=`${b.date} ${b.time} · ${b.passengers} people · ${b.pickup} → ${b.destination}`;
+                div.append(top,text);area.append(div);
+            });
+        }
+        loadStudentBookings();
+        // Expose handlers referenced by inline HTML buttons.
+        Object.assign(window,{showTab,detectLocation,checkInWaiting,cancelWaiting,boardBus,dropOffBus,
+           showRequestedStops,showAllStops,showRouteOnMap,setBaseMap,loadOSMBusStops,enablePinMode,clearCustomPins,exportCorrectedPins,
+           reportHazard,toggleLostForm,closeLostForm,previewLostPhoto,saveLostItem,handleBookBus,loadStudentBookings});
+
+        // Poll the shared server occupancy (authoritative when running server.py).
+        async function refreshSharedOccupancy() {
+            try {
+                const r=await fetch('/api/occupancy',{cache:'no-store'});
+                if(!r.ok)throw Error('Occupancy API offline');
+                const data=await r.json();
+                const bus=data.buses&&data.buses.bus1?data.buses.bus1:{passengers:0};
+                busPassengers=Math.min(50,Math.max(0,Number(bus.passengers||0)));
+                occupancyServerReady=true;
+            } catch {
+                occupancyServerReady=false;
+                busPassengers = parseInt(localStorage.getItem('bus_passengers') || busPassengers);
+            }
+            updateUI();
+        }
+
+        // Student board/drop-off: send ±1 to the shared server with the anonymous
+        // session ID; server-side rate limiting keeps boarding spam bounded.
+        // Resolves {ok:true, data} on success, {ok:false, offline} when the server
+        // is unreachable, or {ok:false, error} when the update was rejected.
+        async function changeSharedOccupancy(delta, sessionId) {
+            try {
+                const r=await fetch('/api/occupancy/student',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({delta,sessionId})});
+                const data=await r.json();
+                if(!r.ok)return {ok:false, error:data.error||'Update rejected'};
+                return {ok:true, data};
+            } catch { return {ok:false, offline:true}; }
+        }
+
+        if (restoredWaitingStop) document.getElementById('pickup-select').value=restoredWaitingStop;
+        if (userState === 'waiting' && !restoredWaitingStop) userState='idle';
+        updateUI();
+        refreshStudentQueue();
+        refreshSharedOccupancy();
+        refreshStudentHazards();
+        setInterval(refreshStudentQueue,5000);
+        setInterval(refreshSharedOccupancy,5000);
+        setInterval(refreshStudentHazards,8000);
+        setInterval(async ()=>{
+            if(userState!=='waiting')return;
+            const stop=document.getElementById('pickup-select').value;
+            if(stop)try{await postQueue('/api/queue/checkin',{sessionId,stopId:stop});}catch{}
+        },5*60*1000); // renew active check-in if page remains open
+    </script>
+</body>
+</html>

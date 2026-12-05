@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PutraFlow - Driver Console (v2)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans pb-20">
+    <!-- Header -->
+    <header class="bg-slate-800 p-4 border-b border-slate-700 sticky top-0 z-50">
+        <div class="max-w-md mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-bus text-amber-400 text-2xl"></i>
+                <div>
+                    <h1 class="font-bold text-lg text-white leading-tight">PutraFlow Driver</h1>
+                    <p class="text-xs text-slate-400">Campus Route Reports, Queue Demand &amp; Driver Console</p>
+                </div>
+            </div>
+            <div class="bg-slate-700 p-1 rounded-lg text-xs flex gap-1">
+                <a href="index-v2.html" class="text-slate-300 hover:text-white px-2 py-1 transition">Student</a>
+                <span class="bg-amber-500 text-slate-950 font-bold px-2 py-1 rounded">Driver</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-md mx-auto p-4 space-y-4">
+        <!-- AUTOMATIC LIVE PASSENGER COUNTER PANEL (Max 50) -->
+        <div class="bg-slate-800 rounded-2xl p-5 border border-slate-700 shadow-lg text-center space-y-3">
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span id="occupancy-source-label">Shared bus occupancy</span>
+            </div>
+
+            <div class="text-5xl font-black text-white" id="driver-passenger-display">
+                0 <span class="text-2xl text-slate-500 font-bold">/ 50</span>
+            </div>
+
+            <div id="driver-status-badge" class="inline-block px-4 py-1.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                Seats Available
+            </div>
+
+            <p id="occupancy-sync-note" class="text-[11px] text-slate-400 italic">
+                <i class="fa-solid fa-shield-halved text-amber-400 mr-1"></i>Loading shared occupancy…
+            </p>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+                <button onclick="changeOccupancy(-1)" class="bg-slate-700 hover:bg-slate-600 rounded-lg py-2 font-bold">-1 Exit</button>
+                <button onclick="resetOccupancy()" class="bg-slate-700 hover:bg-slate-600 rounded-lg py-2 font-bold">Reset</button>
+                <button onclick="changeOccupancy(1)" class="bg-emerald-700 hover:bg-emerald-600 rounded-lg py-2 font-bold">+1 Board</button>
+            </div>
+            <p id="occupancy-demo-note" class="text-[11px] text-slate-400 italic">Counts update on every device using the same server. Enter the dispatcher PIN below to adjust.</p>
+
+        </div>
+
+        <div id="driver-second-bus-alert" class="hidden bg-red-900/50 border-2 border-red-500 p-4 rounded-xl text-xs text-red-200 space-y-2">
+            <div class="font-bold text-red-100"><i class="fa-solid fa-triangle-exclamation mr-2"></i>High Student Demand — Review Dispatch</div>
+            <p id="high-demand-stop-list"></p>
+            <p class="text-[11px]">This is an advisory indicator; no backup bus is automatically dispatched.</p>
+        </div>
+        <section class="bg-slate-800 rounded-xl p-4 border border-slate-700 space-y-3">
+            <div class="flex justify-between items-center"><h2 class="font-bold text-amber-400 text-sm"><i class="fa-solid fa-users mr-1"></i>Student Queue Demand by Stop</h2><span class="text-[10px] text-slate-400">Refreshes every 5 sec</span></div>
+            <p class="text-[11px] text-slate-400">Starts at zero. Counts represent active voluntary check-ins, not an exact physical queue.</p>
+            <p id="queue-sync-state" class="text-xs text-slate-400">Connecting to shared server…</p>
+            <div id="queue-demand-list" class="space-y-2 text-xs"></div>
+        </section>
+        <section class="bg-slate-800 rounded-xl p-4 border border-slate-700 space-y-3">
+            <div class="flex justify-between items-center"><h2 class="font-bold text-amber-400 text-sm"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Active Road Obstacles</h2><span class="text-[10px] text-slate-400">Student reports only</span></div>
+            <p id="hazard-sync-state" class="text-[11px] text-slate-400">Checking for student reports…</p>
+            <div id="driver-hazard-list" class="space-y-2 text-xs">No student reports received.</div>
+        </section>
+
+        <!-- BOOKING INBOX: requests are stored centrally when running server.py -->
+        <div class="bg-slate-800 rounded-2xl p-4 border border-slate-700 space-y-3">
+          <div class="flex justify-between items-center gap-2"><div>
+            <h2 class="font-bold text-amber-400"><i class="fa-solid fa-calendar-check mr-1"></i>Event Transport Requests</h2>
+            <p class="text-xs text-slate-400">Requests from the student Book Bus screen</p>
+          </div><button onclick="loadDriverBookings()" class="bg-slate-700 px-3 py-2 rounded-lg text-xs">Refresh</button></div>
+          <p id="booking-sync-state" class="text-xs text-slate-300">Connecting to booking server…</p>
+          <div class="flex items-center gap-2 text-xs">
+            <label for="driver-pin" class="text-slate-300">Dispatcher PIN</label>
+            <input id="driver-pin" type="password" inputmode="numeric" placeholder="Needed to approve" class="flex-1 min-w-0 bg-slate-900 border border-slate-600 rounded-lg p-2 text-white" autocomplete="off">
+          </div>
+          <p class="text-[11px] text-slate-500">PIN only needed for changing status. This is a prototype; official driver authentication is required for public deployment.</p>
+          <div id="driver-booking-list" class="space-y-2 text-xs" aria-live="polite"></div>
+        </div>
+    </main>
+
+    <script>
+        const stopLabels={KPZ:'KTP / KPZ', SERUMPUN:'K12 / K14', FBMK:'FBMK', FSKTM:'FSKTM', SAINS:'FS — Fakulti Sains', PSAS:'PSAS', FSTM:'FSTM', KTAG:'KTAG'};
+        const stopOrder=['KPZ','SERUMPUN','FBMK','FSKTM','SAINS','PSAS','FSTM','KTAG'];
+        function renderOccupancy(busPassengers, source) {
+            document.getElementById('driver-passenger-display').innerHTML=`${busPassengers} <span class="text-2xl text-slate-500 font-bold">/ 50</span>`;
+            const badge=document.getElementById('driver-status-badge');
+            badge.textContent=busPassengers>=50?'BUS FULL':busPassengers>=35?'Standing Only':'Seats Available';
+            badge.className='inline-block px-4 py-1.5 rounded-full text-xs font-bold '+
+                (busPassengers>=50?'bg-red-500/20 text-red-400':busPassengers>=35?'bg-amber-500/20 text-amber-400':'bg-emerald-500/20 text-emerald-400');
+            const note=document.getElementById('occupancy-sync-note');
+            const label=document.getElementById('occupancy-source-label');
+            if(source==='shared'){
+                note.innerHTML='<i class="fa-solid fa-tower-broadcast text-emerald-400 mr-1"></i>Shared server connected — the same count shows on every student device.';
+                label.textContent='Shared bus occupancy (server)';
+            } else {
+                note.innerHTML='<i class="fa-solid fa-shield-halved text-amber-400 mr-1"></i>Server offline — occupancy is a local-browser demo only. Run py server.py to sync across devices.';
+                label.textContent='Local demo occupancy';
+            }
+        }
+        function updateDriverUI() {
+            // Offline fallback only: shown when /api/occupancy cannot be reached.
+            // While the shared server is connected, loadSharedOccupancy is the sole
+            // writer of the display so polling never clobbers the server value.
+            if (occupancyServerConnected) return;
+            const busPassengers=Number(localStorage.getItem('bus_passengers')||0);
+            renderOccupancy(busPassengers,'local');
+        }
+        let occupancyServerConnected=false;
+        async function loadSharedOccupancy() {
+            try {
+                const res=await fetch('/api/occupancy',{cache:'no-store'});
+                if(!res.ok)throw Error('Server not responding');
+                const data=await res.json();
+                const bus=data.buses&&data.buses.bus1?data.buses.bus1:{passengers:0};
+                occupancyServerConnected=true;
+                renderOccupancy(Number(bus.passengers||0),'shared');
+            } catch(e) {
+                occupancyServerConnected=false;
+                updateDriverUI();
+            }
+        }
+        async function postOccupancy(body) {
+            const pin=document.getElementById('driver-pin').value;
+            if(!pin){alert('Enter the dispatcher PIN (shown in the Python server terminal) to change occupancy.');return;}
+            try {
+                const res=await fetch('/api/occupancy',{method:'POST',headers:{'Content-Type':'application/json','X-Driver-Pin':pin},body:JSON.stringify(body)});
+                const data=await res.json();
+                if(!res.ok)throw Error(data.error||'Update failed');
+                const bus=data.buses&&data.buses.bus1?data.buses.bus1:{passengers:0};
+                renderOccupancy(Number(bus.passengers||0),'shared');
+            } catch(e){alert('Could not update occupancy: '+e.message);await loadSharedOccupancy();}
+        }
+        function changeOccupancy(delta){ postOccupancy({delta}); }
+        function resetOccupancy(){ postOccupancy({passengers:0}); }
+        async function loadDriverQueue() {
+            const list=document.getElementById('queue-demand-list');
+            const label=document.getElementById('queue-sync-state');
+            try {
+                const res=await fetch('/api/queue',{cache:'no-store'});
+                if(!res.ok)throw Error('Server not responding');
+                const data=await res.json();const counts=data.counts||{};
+                list.replaceChildren();
+                stopOrder.forEach(id=>{
+                    const count=Number(counts[id]||0);
+                    const row=document.createElement('div');row.className='flex justify-between items-center gap-2 p-2.5 bg-slate-700/50 rounded-lg';
+                    const name=document.createElement('span');name.className='text-slate-200';name.textContent=stopLabels[id];
+                    const value=document.createElement('strong');value.className=count>=50?'text-red-300':count>0?'text-amber-300':'text-slate-400';
+                    value.textContent=count+' checked in';
+                    row.append(name,value);list.append(row);
+                });
+                label.textContent='Shared server connected. Check-ins expire after '+data.ttlMinutes+' minutes unless renewed.';
+                const high=stopOrder.filter(id=>Number(counts[id]||0)>50);
+                document.getElementById('driver-second-bus-alert').classList.toggle('hidden',high.length===0);
+                document.getElementById('high-demand-stop-list').textContent=high.map(id=>stopLabels[id]+': '+counts[id]+' checked in').join(' • ');
+            } catch(e) {
+                label.textContent='Queue not connected. Run py server.py (not a static HTTP server).';
+                list.replaceChildren();
+                const note=document.createElement('p');note.textContent='No shared counts available (not zero).';list.append(note);
+                document.getElementById('driver-second-bus-alert').classList.add('hidden');
+            }
+        }
+        async function loadDriverHazards(){
+            const list=document.getElementById('driver-hazard-list');const label=document.getElementById('hazard-sync-state');
+            let hazards=[];
+            try {
+                const res=await fetch('/api/hazards',{cache:'no-store'});
+                if(!res.ok)throw Error('Road alert API unavailable');
+                hazards=await res.json();label.textContent='Only student-submitted reports appear here. Reports expire after 2 hours.';
+            } catch(e){label.textContent='Road reports unavailable. Run py server.py.';list.textContent='Cannot load reports.';return;}
+            list.replaceChildren();
+            if(!hazards.length){list.textContent='No active road obstacles reported by students.';return;}
+            hazards.forEach(h=>{
+                const card=document.createElement('div');card.className='bg-amber-950/40 border border-amber-700/40 rounded-lg p-3 space-y-2';
+                const heading=document.createElement('p');heading.className='font-bold text-amber-300';
+                heading.textContent=h.type+' — '+(stopLabels[h.location]||h.location);
+                const info=document.createElement('p');info.className='text-slate-300';
+                info.textContent=(h.details||'No additional details')+' · Reported '+new Date(h.createdAt).toLocaleTimeString();
+                const clear=document.createElement('button');clear.className='bg-slate-700 text-slate-200 rounded px-3 py-1.5 font-semibold';
+                clear.textContent='Mark cleared (dispatcher)';clear.onclick=()=>clearHazard(h.id);
+                card.append(heading,info,clear);list.append(card);
+            });
+        }
+        async function clearHazard(id){
+            const pin=document.getElementById('driver-pin').value;
+            if(!pin){alert('Enter the dispatcher PIN in Event Transport Requests to clear reports.');return;}
+            try {
+                const response=await fetch('/api/hazards/'+id,{method:'PATCH',headers:{'Content-Type':'application/json','X-Driver-Pin':pin},body:JSON.stringify({status:'Cleared'})});
+                const result=await response.json();if(!response.ok)throw Error(result.error||'Could not clear report');
+                await loadDriverHazards();
+            } catch(e){alert('Unable to clear report: '+e.message);}
+        }
+
+        // Same REST API as student page; shared across devices on the same server.
+        const bookingLocalKey='stopless_bookings_demo_v2';
+        function demoBookings() {try{return JSON.parse(localStorage.getItem(bookingLocalKey)||'[]');}catch{return [];}}
+        async function loadDriverBookings() {
+            const container=document.getElementById('driver-booking-list');
+            const indicator=document.getElementById('booking-sync-state');
+            let rows=[];let online=false;
+            try {
+                const resp=await fetch('/api/bookings',{cache:'no-store'});
+                if(!resp.ok) throw Error('API unavailable');
+                rows=await resp.json();online=true;
+            } catch(e) {rows=demoBookings();}
+            indicator.textContent=online?'Shared booking server connected — updates checked every 5 seconds':'Local-browser demo mode — to sync across phones run py server.py';
+            container.replaceChildren();
+            if(!rows.length){container.textContent='No booking requests received yet.';return;}
+            rows.forEach(b=>{
+                const card=document.createElement('div');card.className='bg-slate-900 rounded-xl border border-slate-700 p-3 space-y-2';
+                const title=document.createElement('div');title.className='font-bold text-amber-300';title.textContent=b.event;
+                const info=document.createElement('div');info.className='text-slate-300';info.textContent=`${b.date} · ${b.time} · ${b.passengers} passengers`;
+                const route=document.createElement('div');route.className='text-slate-400';route.textContent=`${b.pickup} → ${b.destination}`;
+                const notes=document.createElement('div');notes.className='text-slate-400';notes.textContent=b.notes||'No additional notes';
+                const state=document.createElement('div');state.className='font-bold';
+                state.textContent='Status: '+b.status;
+                state.style.color=b.status==='Accepted'?'#6ee7b7':b.status==='Declined'?'#fca5a5':'#fbbf24';
+                card.append(title,info,route,notes,state);
+                if(b.status==='Pending'){
+                    const actions=document.createElement('div');actions.className='flex gap-2';
+                    for(const [label,value,cls] of [['Accept','Accepted','bg-emerald-700'],['Decline','Declined','bg-red-700']]){
+                        const button=document.createElement('button');button.textContent=label;
+                        button.className=cls+' px-3 py-2 rounded-md text-white font-bold';
+                        button.onclick=()=>changeBookingStatus(b.id,value,online);
+                        actions.append(button);
+                    }
+                    card.append(actions);
+                }
+                container.append(card);
+            });
+        }
+        async function changeBookingStatus(id,status,online) {
+            if(online){
+                const pin=document.getElementById('driver-pin').value;
+                if(!pin){alert('Enter the dispatcher PIN displayed in your Python server terminal.');return;}
+                try {
+                    const resp=await fetch('/api/bookings/'+encodeURIComponent(id),{method:'PATCH',headers:{'Content-Type':'application/json','X-Driver-Pin':pin},body:JSON.stringify({status})});
+                    const obj=await resp.json();if(!resp.ok)throw Error(obj.error||'Update failed');
+                }catch(e){alert('Could not change status: '+e.message);return;}
+            } else {
+                // local single-browser demo only
+                const rows=demoBookings();const b=rows.find(x=>String(x.id)===String(id));if(b)b.status=status;
+                localStorage.setItem(bookingLocalKey,JSON.stringify(rows));
+            }
+            await loadDriverBookings();
+        }
+        setInterval(updateDriverUI, 1000);
+        setInterval(loadSharedOccupancy, 5000);
+        setInterval(loadDriverQueue, 5000);
+        setInterval(loadDriverHazards, 5000);
+        setInterval(loadDriverBookings, 5000);
+        window.loadDriverBookings=loadDriverBookings;
+        updateDriverUI();loadSharedOccupancy();loadDriverQueue();loadDriverHazards();loadDriverBookings();
+    </script>
+</body>
+</html>

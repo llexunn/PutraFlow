@@ -1,0 +1,20 @@
+
+# Python temporary files
+__pycache__/
+*.pyc
+.venv/
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+.stopless_demo_data/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
