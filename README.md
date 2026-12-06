@@ -1,10 +1,10 @@
-# StopLess v5 — Shared Stop Queues, Student Road Alerts & MRT-Style Route Loops
+# PutraFlow v5 — Shared Stop Queues, Student Road Alerts & MRT-Style Route Loops
 
-This update is based on the current two-route StopLess project. It keeps **student bookings, the driver booking inbox, the campus map, travel-time approximations, and Lost & Found**. It changes the queue display, road alerts, and student stop-order display.
+This update is based on the current two-route PutraFlow project. It keeps **student bookings, the driver booking inbox, the campus map, travel-time approximations, and Lost & Found**. It changes the queue display, road alerts, and student stop-order display.
 
 ## Get started (Windows + VS Code)
 
-1. Back up your previous StopLess folder. Extract this ZIP into **a new folder**.
+1. Back up your previous PutraFlow folder. Extract this ZIP into **a new folder**.
 2. In VS Code, open the folder containing `index-v2.html`, `driver-v2.html`, and `server.py`.
 3. In **Terminal → New Terminal**, run:
 
@@ -62,7 +62,7 @@ Keep the Python server running. Put your computer and phones on the same Wi-Fi. 
 
 ## Important hackathon notes
 
-- The Python server writes queue check-ins, road reports, and bookings into SQLite in `~/.stopless_demo_data/bookings.sqlite3`, outside the web folder. Previous booking data in that file are preserved.
+- The Python server writes queue check-ins, road reports, and bookings into SQLite in `~/.PutraFlow_demo_data/bookings.sqlite3`, outside the web folder. Previous booking data in that file are preserved.
 - Student sessions are anonymous browser-specific IDs. Counts cannot distinguish real students perfectly, and can be manipulated without secure accounts. Real deployment needs authentication, rate limits, and consent-aware data handling.
 - The booking dispatcher PIN is demonstration-only and does not provide production security.
 - Leaflet map and tile backgrounds require network access to third-party servers. An external tile outage can hide the map background without affecting the MRT-style stop diagram.
