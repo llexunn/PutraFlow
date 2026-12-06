@@ -16,10 +16,15 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = Path.home() / '.stopless_demo_data'  # outside public web root
-DATA_DIR.mkdir(exist_ok=True)
+# Put the database on Railway's attached persistent volume when available.
+# Local development continues to use ~/.stopless_demo_data.
+DATA_DIR = Path(os.environ.get('STOPLESS_DATA_DIR') or
+                os.environ.get('RAILWAY_VOLUME_MOUNT_PATH') or
+                (Path.home() / '.stopless_demo_data'))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB = DATA_DIR / 'bookings.sqlite3'
-PORT = int(os.environ.get('STOPLESS_PORT', '8000'))
+# Railway provides PORT, whereas local StopLess uses STOPLESS_PORT.
+PORT = int(os.environ.get('PORT') or os.environ.get('STOPLESS_PORT', '8000'))
 
 # --- Supabase Auth configuration (set via environment variables, never in code) ---
 SUPABASE_URL = (os.environ.get('SUPABASE_URL') or '').rstrip('/')
@@ -286,7 +291,19 @@ class StopLessHandler(SimpleHTTPRequestHandler):
             return self.send_json([record(r) for r in rows])
         if path == '/':
             self.path = '/index-v2.html'
+        # The public server must not expose source code, setup files, .git, or
+        # other local project files through SimpleHTTPRequestHandler.
+        elif path not in ('/index-v2.html', '/driver-v2.html'):
+            return self.send_error(404, 'Not found')
         return super().do_GET()
+
+    def do_HEAD(self):
+        # Protect the same paths when callers use HEAD rather than GET.
+        if urlsplit(self.path).path not in ('/', '/index-v2.html', '/driver-v2.html'):
+            return self.send_error(404, 'Not found')
+        if urlsplit(self.path).path == '/':
+            self.path = '/index-v2.html'
+        return super().do_HEAD()
 
     def get_payload(self):
         try:
@@ -487,6 +504,9 @@ if __name__ == '__main__':
     else:
         print('  Dispatcher auth: NOT CONFIGURED — dispatcher actions will be refused.')
         print('  Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (see SETUP.md).')
+    if os.environ.get('RAILWAY_ENVIRONMENT_ID') and not (os.environ.get('RAILWAY_VOLUME_MOUNT_PATH') or os.environ.get('STOPLESS_DATA_DIR')):
+        print('  WARNING: No persistent volume found. Booking data may disappear on redeploy!')
+    print(f'  Database directory: {DATA_DIR}')
     print('  Student pages work without any account.')
     print('  WARNING: Local/LAN prototype; do not expose on the public internet without HTTPS and review.')
     print('  For phones: connect to the same Wi-Fi and use your computer LAN IP instead of localhost.')
