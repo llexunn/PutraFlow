@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PutraFlow - Driver Console (v2)</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="bg-slate-900 text-slate-100 font-sans pb-20">
@@ -48,7 +49,7 @@
                 <button onclick="resetOccupancy()" class="bg-slate-700 hover:bg-slate-600 rounded-lg py-2 font-bold">Reset</button>
                 <button onclick="changeOccupancy(1)" class="bg-emerald-700 hover:bg-emerald-600 rounded-lg py-2 font-bold">+1 Board</button>
             </div>
-            <p id="occupancy-demo-note" class="text-[11px] text-slate-400 italic">Counts update on every device using the same server. Enter the dispatcher PIN below to adjust.</p>
+            <p class="text-[11px] text-slate-400 italic">Counts update on every device using the same server. Sign in as a dispatcher to adjust.</p>
 
         </div>
 
@@ -76,11 +77,25 @@
             <p class="text-xs text-slate-400">Requests from the student Book Bus screen</p>
           </div><button onclick="loadDriverBookings()" class="bg-slate-700 px-3 py-2 rounded-lg text-xs">Refresh</button></div>
           <p id="booking-sync-state" class="text-xs text-slate-300">Connecting to booking server…</p>
-          <div class="flex items-center gap-2 text-xs">
-            <label for="driver-pin" class="text-slate-300">Dispatcher PIN</label>
-            <input id="driver-pin" type="password" inputmode="numeric" placeholder="Needed to approve" class="flex-1 min-w-0 bg-slate-900 border border-slate-600 rounded-lg p-2 text-white" autocomplete="off">
+          <div id="driver-login-panel" class="bg-slate-900 border border-slate-700 rounded-lg p-3 space-y-2">
+            <div class="flex justify-between items-center">
+              <h3 class="font-bold text-slate-200 text-xs"><i class="fa-solid fa-right-to-bracket mr-1 text-amber-400"></i>Dispatcher sign-in</h3>
+              <span id="auth-state-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Signed out</span>
+            </div>
+            <p class="text-[11px] text-slate-400">Sign in with your dispatcher account (Supabase Auth) to accept bookings, clear road reports and adjust occupancy. Students never need an account.</p>
+            <label class="block text-xs text-slate-300">Email
+              <input id="auth-email" type="email" autocomplete="username" placeholder="dispatcher@upm.example" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-lg p-2 text-white">
+            </label>
+            <label class="block text-xs text-slate-300">Password
+              <input id="auth-password" type="password" autocomplete="current-password" placeholder="Your Supabase password" class="w-full mt-1 bg-slate-800 border border-slate-600 rounded-lg p-2 text-white">
+            </label>
+            <div class="flex gap-2">
+              <button id="auth-signin" type="button" onclick="dispatcherSignIn()" class="flex-1 bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2 rounded-lg text-xs">Sign in</button>
+              <button id="auth-signout" type="button" onclick="dispatcherSignOut()" class="hidden bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold py-2 rounded-lg text-xs">Sign out</button>
+            </div>
+            <p id="auth-feedback" class="text-[11px]" role="status" aria-live="polite"></p>
           </div>
-          <p class="text-[11px] text-slate-500">PIN only needed for changing status. This is a prototype; official driver authentication is required for public deployment.</p>
+          <p class="text-[11px] text-slate-500">Passwords are sent only to Supabase over HTTPS and never stored on this device or in this app's code. Your session token is kept in this browser only.</p>
           <div id="driver-booking-list" class="space-y-2 text-xs" aria-live="polite"></div>
         </div>
     </main>
@@ -127,11 +142,11 @@
             }
         }
         async function postOccupancy(body) {
-            const pin=document.getElementById('driver-pin').value;
-            if(!pin){alert('Enter the dispatcher PIN (shown in the Python server terminal) to change occupancy.');return;}
+            if(!await requireDispatcher('adjust occupancy'))return;
             try {
-                const res=await fetch('/api/occupancy',{method:'POST',headers:{'Content-Type':'application/json','X-Driver-Pin':pin},body:JSON.stringify(body)});
+                const res=await fetch('/api/occupancy',{method:'POST',headers:authHeaders(),body:JSON.stringify(body)});
                 const data=await res.json();
+                if(res.status===401){await sessionExpired();return;}
                 if(!res.ok)throw Error(data.error||'Update failed');
                 const bus=data.buses&&data.buses.bus1?data.buses.bus1:{passengers:0};
                 renderOccupancy(Number(bus.passengers||0),'shared');
@@ -188,10 +203,10 @@
             });
         }
         async function clearHazard(id){
-            const pin=document.getElementById('driver-pin').value;
-            if(!pin){alert('Enter the dispatcher PIN in Event Transport Requests to clear reports.');return;}
+            if(!await requireDispatcher('clear reports'))return;
             try {
-                const response=await fetch('/api/hazards/'+id,{method:'PATCH',headers:{'Content-Type':'application/json','X-Driver-Pin':pin},body:JSON.stringify({status:'Cleared'})});
+                const response=await fetch('/api/hazards/'+id,{method:'PATCH',headers:authHeaders(),body:JSON.stringify({status:'Cleared'})});
+                if(response.status===401){await sessionExpired();return;}
                 const result=await response.json();if(!response.ok)throw Error(result.error||'Could not clear report');
                 await loadDriverHazards();
             } catch(e){alert('Unable to clear report: '+e.message);}
@@ -237,10 +252,10 @@
         }
         async function changeBookingStatus(id,status,online) {
             if(online){
-                const pin=document.getElementById('driver-pin').value;
-                if(!pin){alert('Enter the dispatcher PIN displayed in your Python server terminal.');return;}
+                if(!await requireDispatcher('approve bookings'))return;
                 try {
-                    const resp=await fetch('/api/bookings/'+encodeURIComponent(id),{method:'PATCH',headers:{'Content-Type':'application/json','X-Driver-Pin':pin},body:JSON.stringify({status})});
+                    const resp=await fetch('/api/bookings/'+encodeURIComponent(id),{method:'PATCH',headers:authHeaders(),body:JSON.stringify({status})});
+                    if(resp.status===401){await sessionExpired();return;}
                     const obj=await resp.json();if(!resp.ok)throw Error(obj.error||'Update failed');
                 }catch(e){alert('Could not change status: '+e.message);return;}
             } else {
@@ -250,7 +265,207 @@
             }
             await loadDriverBookings();
         }
-        setInterval(updateDriverUI, 1000);
+
+        // ================= Supabase Auth (dispatcher sign-in) =================
+        // Supabase's official JS SDK manages expiring access tokens and refresh
+        // tokens. The Python server is still the authority on dispatcher roles.
+        const authFeedback=document.getElementById('auth-feedback');
+        const authBadge=document.getElementById('auth-state-badge');
+        const previousTokenKey='putraflow_dispatcher_token';
+        let authToken='';
+        let authClient=null;
+        let authConfig=null;
+        let dispatcherVerified=false;
+        let sessionCheckPromise=null;
+
+        // Retire tokens from the old one-hour-only implementation. A one-time
+        // sign-in is required after upgrading to the SDK-managed session.
+        try { localStorage.removeItem(previousTokenKey); } catch (_) {}
+
+        function authHeaders() {
+            return {'Content-Type':'application/json','Authorization':'Bearer '+authToken};
+        }
+        function setAuthUI(signedIn) {
+            document.getElementById('auth-signin').classList.toggle('hidden',signedIn);
+            document.getElementById('auth-signout').classList.toggle('hidden',!signedIn&&!authToken);
+            authBadge.textContent=signedIn?'Dispatcher':(authConfig?'Signed out':'Server offline');
+            authBadge.className='text-[10px] font-bold px-2 py-0.5 rounded-full '+(signedIn
+                ?'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
+                :'bg-slate-700 text-slate-300');
+        }
+        function showAuthProblem(message, badge='Not verified') {
+            dispatcherVerified=false;
+            setAuthUI(false);
+            authBadge.textContent=badge;
+            authFeedback.className='text-[11px] text-amber-400';
+            authFeedback.textContent=message;
+        }
+        async function sessionExpired() {
+            // A rejected request might be a stale access token, not a sign-out.
+            // Give Supabase a chance to renew it, then tell the user to retry.
+            dispatcherVerified=false;
+            if(await checkSession()){
+                authFeedback.className='text-[11px] text-amber-400';
+                authFeedback.textContent='Session updated. Please click the action again.';
+            } else if(authToken) {
+                showAuthProblem('StopLess did not authorize this action. Read the session message, then sign out and sign in again if needed.');
+            }
+        }
+        async function requireDispatcher(action) {
+            if(!authClient){
+                showAuthProblem('Authentication is not ready. Check your server and internet connection.','Unavailable');
+                return false;
+            }
+            // Refresh the access token on demand as well as in the background.
+            // This handles browsers waking from sleep before their refresh tick.
+            try {
+                const {data,error}=await authClient.auth.getSession();
+                if(error)throw error;
+                const latestToken=data.session?.access_token||'';
+                if(latestToken!==authToken){authToken=latestToken;dispatcherVerified=false;}
+            } catch(e) {
+                showAuthProblem('Cannot check your Supabase session: '+e.message,'Unavailable');
+                return false;
+            }
+            if(!dispatcherVerified||!authToken){
+                if(!await checkSession()){
+                    if(!authToken){
+                        authFeedback.className='text-[11px] text-amber-400';
+                        authFeedback.textContent='Sign in first to '+action+'.';
+                    }
+                    return false;
+                }
+            }
+            return true;
+        }
+        async function dispatcherSignIn() {
+            const email=document.getElementById('auth-email').value.trim();
+            const password=document.getElementById('auth-password').value;
+            authFeedback.className='text-[11px] text-slate-400';
+            if(!authClient){authFeedback.textContent='Supabase not ready — check server config and internet connection.';return;}
+            if(!email||!password){authFeedback.textContent='Enter your dispatcher email and password.';return;}
+            authFeedback.textContent='Signing in and verifying dispatcher access…';
+            document.getElementById('auth-signin').disabled=true;
+            try {
+                const {data,error}=await authClient.auth.signInWithPassword({email,password});
+                if(error)throw error;
+                if(!data.session?.access_token)throw Error('Supabase did not return a session');
+                authToken=data.session.access_token;
+                dispatcherVerified=false;
+                document.getElementById('auth-password').value='';
+                // IMPORTANT: Never show Dispatcher before backend verification.
+                const accepted=await checkSession();
+                if(accepted){
+                    authFeedback.className='text-[11px] text-emerald-400';
+                    authFeedback.textContent='Signed in. Dispatcher actions are enabled.';
+                    await Promise.all([loadSharedOccupancy(),loadDriverHazards(),loadDriverBookings()]);
+                }
+            } catch(e) {
+                authFeedback.className='text-[11px] text-red-400';
+                authFeedback.textContent='Sign-in failed: '+e.message;
+            } finally {document.getElementById('auth-signin').disabled=false;}
+        }
+        async function dispatcherSignOut() {
+            try {
+                if(authClient)await authClient.auth.signOut({scope:'local'});
+            } catch(e) {console.warn('Sign-out request:',e.message);}
+            authToken='';dispatcherVerified=false;setAuthUI(false);
+            authFeedback.className='text-[11px] text-slate-400';
+            authFeedback.textContent='Signed out.';
+        }
+        async function _checkSession() {
+            if(!authClient){setAuthUI(false);return false;}
+            try {
+                // Official Supabase client refreshes an expiring access token.
+                const {data,error}=await authClient.auth.getSession();
+                if(error)throw error;
+                authToken=data.session?.access_token||'';
+                if(!authToken){
+                    dispatcherVerified=false;setAuthUI(false);
+                    return false;
+                }
+                const checkedToken=authToken;
+                const res=await fetch('/api/auth/session',{
+                    cache:'no-store',headers:authHeaders()
+                });
+                const result=await res.json();
+                if(res.status===503){
+                    showAuthProblem('StopLess cannot contact Supabase to verify this account. Check internet access on the PC running Python.','Unavailable');
+                    return false;
+                }
+                if(!res.ok)throw Error('StopLess authentication endpoint returned HTTP '+res.status);
+                if(checkedToken!==authToken){
+                    // The SDK refreshed the access token mid-request. Retry on
+                    // the next check rather than showing an outdated result.
+                    return false;
+                }
+                if(result.authenticated && result.role==='dispatcher'){
+                    dispatcherVerified=true;
+                    setAuthUI(true);
+                    if(authFeedback.textContent.startsWith('StopLess server')||
+                       authFeedback.textContent.startsWith('Cannot verify')){
+                        authFeedback.textContent='Session restored. Dispatcher access verified.';
+                        authFeedback.className='text-[11px] text-emerald-400';
+                    }
+                    return true;
+                }
+                const reasons={
+                    not_configured:'The Python server needs SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY. Stop the server, set them in the same terminal and restart.',
+                    missing_token:'No active access token is available. Please sign in again.',
+                    invalid_token:'Supabase rejected this access token. Click Sign out and sign in again.',
+                    missing_dispatcher_role:'Supabase authenticated you, but this account has no dispatcher role. Check app_metadata.role in Supabase Authentication > Users.',
+                    invalid_user:'Supabase returned an incomplete account record; please sign out and sign in again.'
+                };
+                showAuthProblem(reasons[result.reason]||'Dispatcher access was not verified by the StopLess server.','Not verified');
+                return false;
+            } catch(e) {
+                // Do NOT delete a valid Supabase session on a network failure.
+                showAuthProblem('Cannot verify dispatcher session right now: '+e.message+'. Check the Python server and network.','Unavailable');
+                return false;
+            }
+        }
+        function checkSession() {
+            if(sessionCheckPromise)return sessionCheckPromise;
+            sessionCheckPromise=_checkSession().finally(()=>{sessionCheckPromise=null;});
+            return sessionCheckPromise;
+        }
+        async function loadAuthConfig() {
+            try {
+                const res=await fetch('/api/config',{cache:'no-store'});
+                if(!res.ok)throw Error('HTTP '+res.status);
+                authConfig=await res.json();
+                if(!authConfig.supabaseUrl||!authConfig.supabasePublishableKey){
+                    throw Error('SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY is missing in the Python server environment');
+                }
+                if(!window.supabase?.createClient){
+                    throw Error('Supabase browser library did not load (check CDN/network)');
+                }
+                authClient=window.supabase.createClient(
+                    authConfig.supabaseUrl,authConfig.supabasePublishableKey,
+                    {auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:false,
+                           storageKey:'stopless_dispatcher_supabase_session'}}
+                );
+                authClient.auth.onAuthStateChange((event,session)=>{
+                    const newToken=session?.access_token||'';
+                    if(newToken!==authToken){authToken=newToken;dispatcherVerified=false;}
+                    if(event==='SIGNED_OUT'){
+                        dispatcherVerified=false;setAuthUI(false);
+                    } else if(event==='TOKEN_REFRESHED'){
+                        // Re-validate refreshed token with the Python backend.
+                        setTimeout(()=>checkSession(),0);
+                    }
+                });
+                await checkSession();
+            } catch(e) {
+                authClient=null;
+                showAuthProblem('Authentication setup failed: '+e.message,'Unavailable');
+            }
+        }
+        loadAuthConfig();
+
+        // Only check in the background. Never treat a temporary network
+        // failure as a sign-out. The official SDK handles token auto-refresh.
+        setInterval(checkSession, 30000);
         setInterval(loadSharedOccupancy, 5000);
         setInterval(loadDriverQueue, 5000);
         setInterval(loadDriverHazards, 5000);
