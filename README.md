@@ -34,7 +34,7 @@ The queue count is a **voluntary check-in estimate**, not an exact physical queu
 2. On Student → **Report**, choose a nearby campus stop and optionally add details, e.g. **Fakulti Sains / tree blocking lane**.
 3. Press **Fallen Tree** or **Road Closure**, then confirm the report.
 4. Within about **5 seconds**, Driver displays the incident location, time, and details. Reports remain displayed for **up to 2 hours** unless marked cleared.
-5. A driver/dispatcher can **Mark cleared** using the **demo dispatcher PIN** shown in the Python server terminal (default `2468`). The student report also disappears on the next refresh.
+5. Authorized dispatchers can mark road obstacle reports as cleared after signing in through the PutraFlow Driver Console using their Supabase email and password. All protected dispatcher actions are verified by the Python backend. The student report also disappears on the next refresh.
 
 There is **no prepopulated fake fallen-tree alert**. Please only report real observations when testing outside a fictional demonstration. Do not interpret reports as verified road closures; independent confirmation is required before operational action. The prototype has only minimal duplicate protection and **is not safe for public deployment**.
 
@@ -42,9 +42,9 @@ There is **no prepopulated fake fallen-tree alert**. Please only report real obs
 
 Student → Take Bus → **Which bus route serves my stop?** now shows **two side-by-side vertical stop-order lines**, like an MRT diagram. Select a pickup and destination to highlight the stations and see which route serves them. The loops are:
 
-**KPZ / KTP loop:** KPZ → SFC → FBMK → FSKTM → Fakulti Sains → PSAS → FSTM → KPZ.
+**KPZ / KTP loop:** KPZ → KTAG  → K12/K14 → FBMK → FSKTM → Fakulti Sains → PSAS → FSTM → KPZ.
 
-**Serumpun loop:** SFC → FBMK → FSKTM → Fakulti Sains → PSAS → FSTM → KTAG → SFC.
+**Serumpun loop:** K12/K14 → FBMK → FSKTM → Fakulti Sains → PSAS → FSTM → KTAG → K12/K14.
 
 KTP/KPZ is **one stop**. K10 is excluded. K17 remains in the menus as **route unconfirmed**. The diagram shows **stop sequence only**, not live bus position or an arrival ETA. The separate geographic map remains available.
 
@@ -64,7 +64,7 @@ Keep the Python server running. Put your computer and phones on the same Wi-Fi. 
 
 - The Python server writes queue check-ins, road reports, and bookings into SQLite in `~/.PutraFlow_demo_data/bookings.sqlite3`, outside the web folder. Previous booking data in that file are preserved.
 - Student sessions are anonymous browser-specific IDs. Counts cannot distinguish real students perfectly, and can be manipulated without secure accounts. Real deployment needs authentication, rate limits, and consent-aware data handling.
-- The booking dispatcher PIN is demonstration-only and does not provide production security.
+- Dispatcher authentication is managed through Supabase Auth. Authorized dispatchers must sign in using their registered email and password to accept or decline bookings, clear road obstacle reports, update route status, and manually adjust bus occupancy. Student features remain accessible without login.
 - Leaflet map and tile backgrounds require network access to third-party servers. An external tile outage can hide the map background without affecting the MRT-style stop diagram.
 - The page still uses third-party CSS/JS CDNs and requires internet for those assets.
 - Run the work through **ILMUcode** as required by the competition; preserve GitHub commit history and test with a real student. The current local server is **not** a live internet deployment and by itself does not fulfil the competition's live-URL requirement.
