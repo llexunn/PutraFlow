@@ -1,6 +1,6 @@
-# PutraFlow v5 — Shared Stop Queues, Student Road Alerts & MRT-Style Route Loops
+## PutraFlow — Smarter Campus Bus Experience
 
-This update is based on the current two-route PutraFlow project. It keeps **student bookings, the driver booking inbox, the campus map, travel-time approximations, and Lost & Found**. It changes the queue display, road alerts, and student stop-order display.
+PutraFlow is a web-based campus transportation prototype developed for Universiti Putra Malaysia as part of the ILMUcode: Jom Bina Hackathon 2026. It helps students view bus routes, indicate waiting demand, report boarding and road obstacles, and submit transport requests. Authorized dispatchers can monitor shared information and manage transport requests.
 
 ## Get started (Windows + VS Code)
 
