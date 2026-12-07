@@ -1,77 +1,60 @@
 ## PutraFlow — Smarter Campus Bus Experience
+PutraFlow is a web-based campus transport prototype developed for Universiti Putra Malaysia (UPM) for the ILMUcode: Jom Bina Hackathon 2026. It helps students see campus bus routes, share voluntary queue and occupancy updates, submit transport requests, report road obstacles, and use a browser-local Lost & Found feature. Authorized dispatchers can review shared information and manage selected transport operations.
+Try PutraFlow online
+- Student application: https://putraflow.up.railway.app/index-v2.html
+- Dispatcher console: https://putraflow.up.railway.app/driver-v2.html
+- Source code: https://github.com/llexunn/PutraFlow
+PutraFlow is a responsive website, so users can open it in a phone browser. No APK installation is required. Dispatcher sign-in requires an authorized Supabase account; students do not need an account.
 
-PutraFlow is a web-based campus transportation prototype developed for Universiti Putra Malaysia as part of the ILMUcode: Jom Bina Hackathon 2026. It helps students view bus routes, indicate waiting demand, report boarding and road obstacles, and submit transport requests. Authorized dispatchers can monitor shared information and manage transport requests.
+## Key features
+Feature	What it does
+Campus routes and stops	Displays stop sequences and a campus map for planning journeys; these are not GPS-tracked live bus locations.
+Student queue check-ins	Students can indicate they are waiting at a selected stop. Dispatchers see shared check-in counts, updated approximately every five seconds.
+Shared bus occupancy	Students can report boarding or leaving; authorized dispatchers can adjust the passenger count. Updates are shared through the Python server.
+Road obstacle reports	Students can report a fallen tree or road closure; dispatchers can review and clear reports. Reports are unverified until independently checked.
+Transport requests	Students can submit requests; authorized dispatchers can accept or decline them. A submitted request is not a confirmed booking until accepted.
+Lost & Found	Students can create a report with a photo, item details, and contact information. Reports are currently saved only in that browser, not synchronized between users or devices.
+Dispatcher authentication	Email/password sign-in through Supabase Auth. The Python backend verifies dispatcher authorization for protected actions.
 
-## Get started (Windows + VS Code)
 
-1. Back up your previous PutraFlow folder. Extract this ZIP into **a new folder**.
-2. In VS Code, open the folder containing `index-v2.html`, `driver-v2.html`, and `server.py`.
-3. In **Terminal → New Terminal**, run:
-
-   ```powershell
+Important: Queue and occupancy counts are based on voluntary reports, not automatic passenger detection or verified physical counts. PutraFlow does not provide a real-time GPS position or a guaranteed arrival time.
+Campus routes
+The prototype includes two stop-order loops:
+- KTP / KPZ loop: KTP/KPZ → K12/K14 (Serumpun) → FBMK → FSKTM → FS (Fakulti Sains) → PSAS → FSTM → KTP/KPZ.
+- Serumpun loop: K12/K14 → FBMK → FSKTM → FS (Fakulti Sains) → PSAS → FSTM → KTAG → K12/K14.
+KTP and KPZ represent the same terminal. K17 is not an active stop; K10 is not yet included in the defined routes. Route diagrams show stop sequences, not live vehicle tracking.
+Run locally (Windows + VS Code)
+1. Download or clone this repository and open the folder containing server.py, index-v2.html, and driver-v2.html in VS Code.
+2. Create a Supabase project and an authorized dispatcher account. See [SETUP.md](SETUP.md) for instructions. Set the user's app_metadata.role to dispatcher using trusted administrator controls.
+3. In a PowerShell terminal, configure the project-specific public values (replace both placeholders):
+   $env:SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"
+   $env:SUPABASE_PUBLISHABLE_KEY = "sb_publishable_YOUR_KEY"
    py server.py
-   ```
+4. Open the student page at http://localhost:8000/index-v2.html and the dispatcher page at http://localhost:8000/driver-v2.html. If port 8000 is occupied, stop the earlier server or set STOPLESS_PORT to another port before starting.
+5. Students can use the student page without signing in. Dispatchers sign in with an authorized Supabase email and password.
+Use py server.py, not py -m http.server. Only the project server provides the shared APIs needed by bookings, queues, road reports, occupancy, and dispatcher authorization. The $env: settings are local to the current PowerShell terminal session.
+Suggested functionality tests
+1. Queue: From the student page, choose a stop and tap I am Waiting at this Stop. Confirm the driver's queue dashboard updates, then cancel the check-in.
+2. Occupancy: Report a boarding or exit from the student page and check that the driver page shows the same passenger count. Student boarding updates are rate-limited; exits are not blocked by that boarding cooldown.
+3. Transport request: Submit a fictional test request from the student page. Sign in to the dispatcher page, accept or decline it, and confirm the updated status appears to the student.
+4. Road report: Submit a clearly fictional test obstacle, verify it appears on the dispatcher page, and clear it. Do not create misleading real-world hazard alerts.
+5. Persistence: If administering Railway, verify the volume is mounted at /data; create a test request, restart the service, and confirm the request is still available.
+6. Lost & Found: Create a fictional sample report with a sample photo in one browser. The report is local to that browser and should not be presented as a cross-device shared service.
+Technology and third-party acknowledgments
+- ILMUcode: AI-assisted application development during the hackathon.
+- Python standard library + SQLite: HTTP backend and operational data storage.
+- HTML, JavaScript, Tailwind CSS, Font Awesome: Responsive interfaces and UI assets.
+- Leaflet and Esri map tiles: Campus map presentation; map tiles require network access and may be unavailable intermittently.
+- Supabase Auth: Dispatcher email/password authentication.
+- Railway: Public HTTPS application hosting and a persistent volume for the SQLite database.
+All third-party components and services remain subject to their respective terms and licenses.
+Deployment and data handling
+The public prototype is deployed on Railway. Production environment variables are configured in Railway, rather than committed to Git. On Railway, the application uses a mounted persistent volume (configured at /data) for SQLite; local development stores database files outside the public web folder.
 
-4. Open two browser windows:
-   - **Student:** http://localhost:8000/index-v2.html
-   - **Driver:** http://localhost:8000/driver-v2.html
-5. **Do not use** `py -m http.server 8000`. That command does not support the queue, road-alert, or booking APIs. Stop your previous server with **Ctrl+C** first if port 8000 is occupied.
+Do not commit .env files, dispatcher passwords, Supabase secret/service-role keys, access tokens, or local database files. The Supabase sb_publishable_ key is a public client identifier and is not a dispatcher password.
 
-### Verify student queue sync
+Privacy and security limitations: This is a hackathon demonstration, not a production-ready campus transport service. Student features are anonymous; users can submit unverified information. The current booking read API is public, so never enter real personal or sensitive details in demonstration bookings or notes. Lost & Found reports may contain contact information and must be treated carefully even though they are browser-local. Further access controls, moderation, abuse prevention, and privacy review are required before any real-world operational use.
+Hackathon submission
+This project was created for ILMUcode: Jom Bina Hackathon 2026. The submission includes a public Work Link, the GitHub repository with its commit history, a demonstration video of no more than two minutes, and real-user testing evidence collected with the participant's permission.
 
-1. The driver page initially displays **0 checked in** at each stop when the database has no active check-ins.
-2. In Student → **Take Bus**, select **Fakulti Sains** as pickup and **FSTM** as drop-off.
-3. Press **I am Waiting at this Stop**. Confirm the student page says the check-in was saved.
-4. Check the Driver → **Student Queue Demand by Stop** section. Within about **5 seconds**, Fakulti Sains shows **1 checked in**. Other stops stay at 0.
-5. Back on Student, press **Cancel Waiting** or **Ride Bus**. The check-in disappears from the driver queue.
-6. Multiple students using different browsers/devices can check in at the same stop and the shared count increases accordingly. Double-clicking with one browser/session does not add a second person.
-
-The queue count is a **voluntary check-in estimate**, not an exact physical queue or a measure of people standing *ahead* of the student. A check-in expires after **45 minutes** unless the page renews it while open. The status is not a verified GPS/location record. If the API is unavailable, the interface says **not connected**, instead of fabricating a zero count.
-
-### Verify road reports
-
-1. Initially Driver → **Active Road Obstacles** says **No active road obstacles reported by students**.
-2. On Student → **Report**, choose a nearby campus stop and optionally add details, e.g. **Fakulti Sains / tree blocking lane**.
-3. Press **Fallen Tree** or **Road Closure**, then confirm the report.
-4. Within about **5 seconds**, Driver displays the incident location, time, and details. Reports remain displayed for **up to 2 hours** unless marked cleared.
-5. Authorized dispatchers can mark road obstacle reports as cleared after signing in through the PutraFlow Driver Console using their Supabase email and password. All protected dispatcher actions are verified by the Python backend. The student report also disappears on the next refresh.
-
-There is **no prepopulated fake fallen-tree alert**. Please only report real observations when testing outside a fictional demonstration. Do not interpret reports as verified road closures; independent confirmation is required before operational action. The prototype has only minimal duplicate protection and **is not safe for public deployment**.
-
-### MRT-style route display
-
-Student → Take Bus → **Which bus route serves my stop?** now shows **two side-by-side vertical stop-order lines**, like an MRT diagram. Select a pickup and destination to highlight the stations and see which route serves them. The loops are:
-
-**KPZ / KTP loop:** KPZ → KTAG  → K12/K14 → FBMK → FSKTM → Fakulti Sains → PSAS → FSTM → KPZ.
-
-**Serumpun loop:** K12/K14 → FBMK → FSKTM → Fakulti Sains → PSAS → FSTM → KTAG → K12/K14.
-
-KTP/KPZ is **one stop**. K10 is excluded. K17 remains in the menus as **route unconfirmed**. The diagram shows **stop sequence only**, not live bus position or an arrival ETA. The separate geographic map remains available.
-
-### Driver page changes
-
-- Per-stop queue counts now come from the shared SQLite server; removed hard-coded Engineering/SGS/KMR values and the simulated crowd button.
-- Road obstacles now appear only after student reports arrive; removed the sample fallen-tree alert and fake reroute button.
-- Removed the **Bus Route Progress** driver section completely.
-- Event booking inbox remains unchanged.
-- **Bus occupancy is now shared across devices** when running `server.py`. The driver console reads/writes `/api/occupancy` (dispatcher PIN required for changes), the student board/drop-off buttons send ±1 via `/api/occupancy/student` (validated anonymous session, one change per 30 seconds per device), and all student pages poll the same count every 5 seconds. Without the Python server it falls back to the old browser-local demo.
-
-## Test with real phones
-
-Keep the Python server running. Put your computer and phones on the same Wi-Fi. Look up your computer's local IPv4 address (Windows: `ipconfig`) and use `http://YOUR_COMPUTER_IP:8000/index-v2.html` on the phone. A second phone or laptop can open the **driver** page at the same IP. Windows Firewall may ask for permission on private networks. **Do not expose this development server on the internet.**
-
-## Important hackathon notes
-
-- The Python server writes queue check-ins, road reports, and bookings into SQLite in `~/.PutraFlow_demo_data/bookings.sqlite3`, outside the web folder. Previous booking data in that file are preserved.
-- Student sessions are anonymous browser-specific IDs. Counts cannot distinguish real students perfectly, and can be manipulated without secure accounts. Real deployment needs authentication, rate limits, and consent-aware data handling.
-- Dispatcher authentication is managed through Supabase Auth. Authorized dispatchers must sign in using their registered email and password to accept or decline bookings, clear road obstacle reports, update route status, and manually adjust bus occupancy. Student features remain accessible without login.
-- Leaflet map and tile backgrounds require network access to third-party servers. An external tile outage can hide the map background without affecting the MRT-style stop diagram.
-- The page still uses third-party CSS/JS CDNs and requires internet for those assets.
-- Run the work through **ILMUcode** as required by the competition; preserve GitHub commit history and test with a real student. The current local server is **not** a live internet deployment and by itself does not fulfil the competition's live-URL requirement.
-
-
-Version v6 updates:
-- Removed K17 from active options.
-- Renamed stops: KTP/KPZ, FS - Fakulti Sains, K12/K14.
-- Simplified map UI: tap markers directly, no pin-correction panel.
-- Driver can manually change occupancy demo with +1 / -1 / Reset.
+PutraFlow — Less Waiting. Better Journeys.
